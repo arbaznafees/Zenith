@@ -1,0 +1,68 @@
+"""Pydantic v2 schema for zenith.yaml security policies."""
+
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field
+
+from zenith.core.types import Decision, RiskLevel
+
+
+class ApprovalConfig(BaseModel):
+    """Configuration for human-in-the-loop approval escalation."""
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = "Approve tool execution '{tool_name}'?"
+    timeout_seconds: int = 60
+    fallback: Decision = Decision.BLOCK
+
+
+class Tier1Rule(BaseModel):
+    """Deterministic rule evaluated against arguments and task context."""
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    condition: str
+    action: Decision = Decision.ALLOW
+    on_violation: Optional[Decision] = None
+    message: Optional[str] = None
+    approval: Optional[ApprovalConfig] = None
+    risk_level: RiskLevel = RiskLevel.LOW
+
+
+class Tier1Config(BaseModel):
+    """Container for Tier 1 rules list."""
+    model_config = ConfigDict(extra="forbid")
+
+    rules: List[Tier1Rule] = Field(default_factory=list)
+
+
+class Tier2Semantic(BaseModel):
+    """Configuration for Gemini-assisted semantic threat analysis."""
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    model: str = "gemini-2.5-flash"
+    timeout_ms: int = 2500
+    fallback_action: Decision = Decision.BLOCK
+    min_confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+    intent_verification: Optional[Dict[str, Any]] = None
+
+
+class ToolPolicy(BaseModel):
+    """Security policy definition for a specific tool."""
+    model_config = ConfigDict(extra="forbid")
+
+    description: Optional[str] = None
+    mode: Literal["deterministic", "semantic_only", "hybrid", "approval_only"] = "deterministic"
+    tier1: Optional[Tier1Config] = None
+    tier2_semantic: Optional[Tier2Semantic] = None
+
+
+class ZenithPolicy(BaseModel):
+    """Root Zenith security policy document schema."""
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = "1.0"
+    policy_id: str
+    default_action: Decision = Decision.BLOCK
+    audit_log: Optional[str] = None
+    tools: Dict[str, ToolPolicy] = Field(default_factory=dict)

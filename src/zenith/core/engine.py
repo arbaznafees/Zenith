@@ -1,0 +1,243 @@
+"""Core decision engine evaluating context, Tier 1, Tier 2, and Tier 3."""
+
+import time
+from typing import Any, Dict, Optional
+
+from zenith.core.audit import AuditLogger
+from zenith.core.context import SignedTaskContext, get_current_context
+from zenith.core.evaluator import SafeASTEvaluator, safe_interpolate
+from zenith.core.exceptions import (
+    ContextMissingError,
+    ContextTamperedError,
+    PolicyViolationError,
+    UnsafeExpressionError,
+)
+from zenith.core.types import Decision, EvaluationResult, RiskLevel
+from zenith.policies.schema import Tier1Rule, ToolPolicy, ZenithPolicy
+
+
+class PolicyEngine:
+    """Evaluates proposed tool actions against loaded Zenith policies and TaskContext."""
+
+    def __init__(self, policy: ZenithPolicy):
+        self.policy = policy
+        self.audit_logger = AuditLogger(
+            log_path=policy.audit_log,
+            enabled=bool(policy.audit_log != "disabled"),
+        )
+
+    def evaluate(
+        self,
+        tool_name: str,
+        args: Dict[str, Any],
+        context: Optional[SignedTaskContext] = None,
+        require_context: bool = False,
+    ) -> EvaluationResult:
+        """Run full evaluation pipeline on proposed tool call.
+        
+        Args:
+            tool_name: The name of the tool to be called.
+            args: The dictionary of arguments passed to the tool.
+            context: Optional explicit SignedTaskContext (otherwise read from contextvars).
+            require_context: If True, reject calls that have no active TaskContext.
+        """
+        t0 = time.perf_counter()
+        result = self._evaluate_internal(
+            tool_name=tool_name,
+            args=args,
+            context=context,
+            require_context=require_context,
+        )
+        latency_us = (time.perf_counter() - t0) * 1_000_000
+
+        # Log audit entry
+        active_ctx = context or get_current_context(require_context=False)
+        self.audit_logger.log(
+            decision=result.decision,
+            tool_name=tool_name,
+            args=args,
+            reason=result.reason,
+            risk_level=result.risk_level,
+            latency_us=latency_us,
+            rule_id=result.rule_id,
+            task_id=active_ctx.task_id if active_ctx else None,
+            agent_id=active_ctx.agent_id if active_ctx else None,
+            user_id=active_ctx.user_id if active_ctx else None,
+            metadata=result.metadata,
+        )
+
+        return result
+
+    def _evaluate_internal(
+        self,
+        tool_name: str,
+        args: Dict[str, Any],
+        context: Optional[SignedTaskContext] = None,
+        require_context: bool = False,
+    ) -> EvaluationResult:
+        # 1. Validate Context integrity
+        active_context = context or get_current_context(require_context=require_context)
+        if active_context is not None and not active_context.verify():
+            raise ContextTamperedError(
+                f"Security Violation: Context signature mismatch for task '{active_context.task_id}'."
+            )
+
+        # 2. Tool policy lookup
+        if tool_name not in self.policy.tools:
+            return EvaluationResult(
+                decision=self.policy.default_action,
+                reason=f"Tool '{tool_name}' is not registered in policy '{self.policy.policy_id}'. Default action applied.",
+                risk_level=RiskLevel.MEDIUM,
+            )
+
+        tool_policy: ToolPolicy = self.policy.tools[tool_name]
+
+        # Scope preparation for expression evaluation
+        scope = {
+            "args": args,
+            "task": active_context.to_dict() if active_context else {},
+            "tool_name": tool_name,
+        }
+
+        # 3. Tier 1 Deterministic Evaluation
+        has_rules = bool(tool_policy.tier1 and tool_policy.tier1.rules)
+        had_explicit_permission_rule = False
+
+        if has_rules and tool_policy.tier1 is not None:
+            for rule in tool_policy.tier1.rules:
+                if rule.action == Decision.ALLOW and rule.on_violation is None:
+                    had_explicit_permission_rule = True
+
+                res = self._evaluate_tier1_rule(rule, scope, tool_name)
+                if res is not None:
+                    return res
+
+        # If the policy contained explicit permission rules and none matched, fail-closed to default_action
+        if had_explicit_permission_rule:
+            return EvaluationResult(
+                decision=self.policy.default_action,
+                reason=f"Action '{tool_name}' did not match any authorized permission rules. Default action '{self.policy.default_action.value}' applied.",
+                risk_level=RiskLevel.MEDIUM,
+            )
+
+        # 4. Mode-based determination
+        if tool_policy.mode == "approval_only":
+            prompt = f"Approval required for tool '{tool_name}' execution."
+            return EvaluationResult(
+                decision=Decision.REQUIRE_APPROVAL,
+                reason="Tool configured for mandatory human approval.",
+                prompt_message=prompt,
+                risk_level=RiskLevel.HIGH,
+            )
+
+        if tool_policy.mode in ("hybrid", "semantic_only") and tool_policy.tier2_semantic:
+            if tool_policy.tier2_semantic.enabled:
+                # Delegate to Tier 2 semantic analysis if enabled
+                return self._evaluate_tier2_semantic(tool_policy, args, active_context)
+
+        # Default fallback if all checks passed
+        return EvaluationResult(
+            decision=Decision.ALLOW,
+            reason="All deterministic policy checks passed.",
+            risk_level=RiskLevel.LOW,
+        )
+
+    def _evaluate_tier1_rule(
+        self, rule: Tier1Rule, scope: Dict[str, Any], tool_name: str
+    ) -> Optional[EvaluationResult]:
+        """Evaluate a single Tier 1 rule."""
+        try:
+            matched = bool(SafeASTEvaluator.evaluate(rule.condition, scope))
+        except UnsafeExpressionError:
+            raise
+        except Exception as e:
+            # Any expression error (e.g. missing dict key) fails closed
+            return EvaluationResult(
+                decision=Decision.BLOCK,
+                rule_id=rule.id,
+                reason=f"Rule '{rule.id}' condition evaluation failed: {e}",
+                risk_level=RiskLevel.HIGH,
+            )
+
+        if matched:
+            if rule.action == Decision.BLOCK:
+                msg = rule.message or f"Violated security rule '{rule.id}'."
+                return EvaluationResult(
+                    decision=Decision.BLOCK,
+                    rule_id=rule.id,
+                    reason=safe_interpolate(msg, scope),
+                    risk_level=rule.risk_level,
+                )
+
+            if rule.action == Decision.REQUIRE_APPROVAL:
+                prompt_tmpl = (
+                    rule.approval.prompt
+                    if rule.approval and rule.approval.prompt
+                    else f"Approve tool '{tool_name}' execution?"
+                )
+                interpolated_prompt = safe_interpolate(prompt_tmpl, scope)
+                fallback = rule.approval.fallback if rule.approval else Decision.BLOCK
+                return EvaluationResult(
+                    decision=Decision.REQUIRE_APPROVAL,
+                    rule_id=rule.id,
+                    reason=rule.message or f"Rule '{rule.id}' triggered human approval.",
+                    prompt_message=interpolated_prompt,
+                    risk_level=rule.risk_level,
+                    metadata={"fallback": fallback.value},
+                )
+
+            if rule.action == Decision.ALLOW:
+                if rule.on_violation is not None:
+                    # Assertion rule passed: continue checking subsequent rules
+                    return None
+                # Explicit allow rule matched
+                return EvaluationResult(
+                    decision=Decision.ALLOW,
+                    rule_id=rule.id,
+                    reason=rule.message or f"Allowed by rule '{rule.id}'.",
+                    risk_level=rule.risk_level,
+                )
+
+        # Condition was NOT matched
+        if rule.on_violation == Decision.BLOCK:
+            msg = rule.message or f"Condition for rule '{rule.id}' not satisfied."
+            return EvaluationResult(
+                decision=Decision.BLOCK,
+                rule_id=rule.id,
+                reason=safe_interpolate(msg, scope),
+                risk_level=rule.risk_level,
+            )
+
+        if rule.on_violation == Decision.REQUIRE_APPROVAL:
+            prompt_tmpl = (
+                rule.approval.prompt
+                if rule.approval and rule.approval.prompt
+                else f"Approve tool '{tool_name}' execution (condition violated)?"
+            )
+            interpolated_prompt = safe_interpolate(prompt_tmpl, scope)
+            fallback = rule.approval.fallback if rule.approval else Decision.BLOCK
+            return EvaluationResult(
+                decision=Decision.REQUIRE_APPROVAL,
+                rule_id=rule.id,
+                reason=rule.message or f"Rule '{rule.id}' violation escalated to human approval.",
+                prompt_message=interpolated_prompt,
+                risk_level=rule.risk_level,
+                metadata={"fallback": fallback.value},
+            )
+
+        return None
+
+    def _evaluate_tier2_semantic(
+        self, tool_policy: ToolPolicy, args: Dict[str, Any], context: Optional[SignedTaskContext]
+    ) -> EvaluationResult:
+        """Evaluate Tier 2 Semantic check (placeholder hook for Gemini verifier)."""
+        # When semantic evaluation is active, import and execute isolated Gemini verifier
+        from zenith.semantic.gemini import evaluate_semantic_intent
+        semantic_cfg = tool_policy.tier2_semantic
+        assert semantic_cfg is not None
+
+        return evaluate_semantic_intent(
+            args=args,
+            context=context,
+            config=semantic_cfg,
+        )

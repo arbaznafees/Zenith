@@ -1,0 +1,64 @@
+# Root Zenith Security Policy
+version: "1.0"
+policy_id: "zenith-default-policy"
+default_action: "BLOCK"
+
+tools:
+  execute_sql_query:
+    description: "Database query execution tool"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "forbid-destructive-sql"
+          condition: "'drop ' in args.query.lower() or 'truncate ' in args.query.lower() or 'alter ' in args.query.lower()"
+          action: "BLOCK"
+          message: "Destructive SQL operation forbidden on database."
+
+        - id: "allow-select"
+          condition: "args.query.strip().lower().startswith('select')"
+          action: "ALLOW"
+          message: "Read-only SELECT queries are allowed."
+
+  payout_vendor:
+    description: "Issue vendor payouts"
+    mode: "hybrid"
+    tier1:
+      rules:
+        - id: "enforce-usd"
+          condition: "args.currency == 'USD'"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          message: "Only USD payouts are authorized."
+
+        - id: "micro-payout-whitelist"
+          condition: "args.amount_cents <= 50000 and args.vendor_id in ['V-001', 'V-002', 'V-003']"
+          action: "ALLOW"
+          message: "Pre-approved vendor micro-payout."
+
+        - id: "large-payout-approval"
+          condition: "args.amount_cents > 50000 and args.amount_cents <= 500000"
+          action: "REQUIRE_APPROVAL"
+          approval:
+            prompt: "Approve wire payout of ${args.amount_cents / 100} to Vendor {args.vendor_id}?"
+            timeout_seconds: 60
+            fallback: "BLOCK"
+
+        - id: "hard-cap-limit"
+          condition: "args.amount_cents > 500000"
+          action: "BLOCK"
+          message: "Exceeds absolute automated transaction ceiling of $5,000."
+    tier2_semantic:
+      enabled: false
+      model: "gemini-2.5-flash"
+      fallback_action: "BLOCK"
+
+  send_email:
+    description: "Send emails to external or internal recipients"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "domain-whitelist"
+          condition: "any(domain in args.to for domain in ['@company.com', '@customer.com'])"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          message: "Email recipients must be internal @company.com or @customer.com addresses."
