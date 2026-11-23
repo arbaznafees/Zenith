@@ -28,6 +28,11 @@ class PolicyLoadError(ZenithSecurityError):
     pass
 
 
+class PolicyTamperedError(ZenithSecurityError):
+    """Raised when cryptographic verification of a policy file fails or signature is missing/invalid."""
+    pass
+
+
 class UnsafeExpressionError(ZenithSecurityError):
     """Raised when an expression contains forbidden AST nodes or dangerous constructs."""
     pass

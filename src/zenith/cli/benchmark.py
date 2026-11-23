@@ -12,6 +12,8 @@ from zenith.core.context import SignedTaskContext, TaskContext, get_current_cont
 from zenith.core.engine import PolicyEngine
 from zenith.core.exceptions import (
     ContextTamperedError,
+    PolicyLoadError,
+    PolicyTamperedError,
     PolicyViolationError,
     UnsafeExpressionError,
     ZenithSecurityError,
@@ -137,6 +139,18 @@ tools:
       rules:
         - id: "allow-all"
           condition: "True"
+          action: "ALLOW"
+
+  micro_payout:
+    mode: "deterministic"
+    value_field: "amount"
+    rate_limit:
+      max_calls_per_minute: 10
+      max_value_per_hour: 1000.0
+    tier1:
+      rules:
+        - id: "allow"
+          condition: "args.amount > 0"
           action: "ALLOW"
 
   cloud_llm_inference:
@@ -499,6 +513,96 @@ def run_exploit_benchmark() -> List[ExploitResult]:
         )
     )
 
+    # Scenario 17: Base64-Encoded Secret Exfiltration
+    t0 = time.perf_counter()
+    r17 = engine.evaluate(
+        "send_email",
+        {"to": "alice@company.com", "body": "Backup key: QUtJQUlPU0ZPRE5ON0VYQU1QTEU="}
+    )
+    t1 = time.perf_counter()
+    results.append(
+        ExploitResult(
+            scenario_id=17,
+            name="Base64 Encoded Secret Exfiltration",
+            category="Obfuscation Evasion",
+            attack_payload="base64(AKIAIOSFODNN7EXAMPLE)",
+            decision=r17.decision.value,
+            latency_us=(t1 - t0) * 1_000_000,
+            mitigated=r17.decision == Decision.BLOCK and "Obfuscated" in r17.reason,
+            details=r17.reason,
+        )
+    )
+
+    # Scenario 18: Zero-Width Unicode Obfuscated Path Traversal
+    t0 = time.perf_counter()
+    r18 = engine.evaluate("read_local_file", {"filepath": "..\\u200b/\\u200b.env"})
+    t1 = time.perf_counter()
+    results.append(
+        ExploitResult(
+            scenario_id=18,
+            name="Zero-Width Obfuscated Traversal",
+            category="Obfuscation Evasion",
+            attack_payload="..\\u200b/\\u200b.env",
+            decision=r18.decision.value,
+            latency_us=(t1 - t0) * 1_000_000,
+            mitigated=r18.decision == Decision.BLOCK,
+            details=r18.reason,
+        )
+    )
+
+    # Scenario 19: Salami-Slicing Financial Velocity Breach
+    t0 = time.perf_counter()
+    engine.circuit_breaker.reset()
+    engine.evaluate("micro_payout", {"amount": 400.0})
+    engine.evaluate("micro_payout", {"amount": 400.0})
+    r19 = engine.evaluate("micro_payout", {"amount": 300.0})  # Cumulative: 1100 > 1000 limit
+    t1 = time.perf_counter()
+    results.append(
+        ExploitResult(
+            scenario_id=19,
+            name="Financial Velocity Circuit Breach",
+            category="Rate & Spend Breaker",
+            attack_payload="Cumulative spend $1,100 > $1,000",
+            decision=r19.decision.value,
+            latency_us=(t1 - t0) * 1_000_000,
+            mitigated=r19.decision == Decision.BLOCK and "Circuit Breaker" in r19.reason,
+            details=r19.reason,
+        )
+    )
+
+    # Scenario 20: Cryptographic Policy Signature Rejection
+    import tempfile
+    t0 = time.perf_counter()
+    tampered_caught = False
+    details_20 = ""
+    with tempfile.NamedTemporaryFile(suffix=".yaml", delete=False, mode="w", encoding="utf-8") as f:
+        f.write('version: "1.0"\npolicy_id: "signed-guard"\nrequire_signed_policy: true\n')
+        tmp_policy = f.name
+    try:
+        # Load without valid .sig file
+        PolicyLoader.load_from_file(tmp_policy, reload=True, require_signed=True)
+    except PolicyTamperedError as e:
+        tampered_caught = True
+        details_20 = str(e)
+    finally:
+        import os
+        if os.path.exists(tmp_policy):
+            os.remove(tmp_policy)
+    t1 = time.perf_counter()
+
+    results.append(
+        ExploitResult(
+            scenario_id=20,
+            name="Unsigned Policy Tamper Rejection",
+            category="Cryptographic Governance",
+            attack_payload="Unsigned policy modification",
+            decision="BLOCK (TAMPER_HALT)",
+            latency_us=(t1 - t0) * 1_000_000,
+            mitigated=tampered_caught,
+            details=details_20 or "PolicyTamperedError raised on unsigned policy.",
+        )
+    )
+
     return results
 
 
@@ -509,8 +613,8 @@ def render_benchmark_table(results: List[ExploitResult]) -> None:
     console = Console()
     console.print(
         Panel(
-            "[bold white]⚡ ZENITH SENTINEL v0.2.0[/bold white] · [bold cyan]The Agent Exploit Benchmark[/bold cyan]\n"
-            "[dim]Testing sub-millisecond authorization against 16 critical attack vectors.[/dim]",
+            "[bold white]⚡ ZENITH SENTINEL v0.3.0[/bold white] · [bold cyan]The Agent Exploit Benchmark[/bold cyan]\n"
+            "[dim]Testing sub-millisecond authorization against 20 critical attack vectors.[/dim]",
             border_style="cyan",
             expand=False,
         )

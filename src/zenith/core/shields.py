@@ -5,8 +5,11 @@ Provides zero-dependency, sub-millisecond, out-of-the-box protection against:
 2. Path Traversal & Sensitive File Access (.., .env, .ssh, id_rsa, /etc/shadow, SAM)
 3. SSRF & Cloud Metadata Endpoints (169.254.169.254, metadata.google.internal, loopback, private RFC1918)
 4. Command Chaining & Destructive SQL Injection (; && || $(), DROP, TRUNCATE, ALTER, INTO OUTFILE)
+5. Obfuscation & Evasion Defense (Zero-width characters, recursive Base64 and Hex decoded payloads)
 """
 
+import base64
+import binascii
 import ipaddress
 import json
 import re
@@ -64,8 +67,7 @@ _URL_PATTERN = re.compile(
 
 # 4. Command Injection & Destructive SQL
 _SHELL_CHAINING_REGEX = re.compile(
-    r"(?:;\s*(?:sh|bash|zsh|dash|cmd|powershell|curl|wget|nc|netcat|rm|cat|kill)\b|"
-    r"\b(?:\|\||&&)\s*(?:sh|bash|cmd|powershell|curl|wget|rm|cat)\b|"
+    r"(?:(?:;|\|\||&&)\s*(?:sh|bash|zsh|dash|cmd|powershell|curl|wget|nc|netcat|rm|cat|kill)\b|"
     r"`[^`]+`|\$\([^\)]+\)|"
     r"\|\s*(?:sh|bash|zsh|dash|cmd|powershell)\b|"
     r"powershell(?:\.exe)?\s+(?:-[a-zA-Z]+\s+)*-(?:enc|encodedcommand)\b)",
@@ -79,13 +81,18 @@ _DESTRUCTIVE_SQL_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+# 5. Obfuscation & Encoding Patterns
+_ZERO_WIDTH_CHARS = re.compile(r"[\u200b\u200c\u200d\ufeff\u200e\u200f\u202a-\u202e]")
+_ESCAPED_ZERO_WIDTH = re.compile(r"\\u(?:200[b-e]|202[a-e]|feff)", re.IGNORECASE)
+_BASE64_CANDIDATE_REGEX = re.compile(r"(?:[A-Za-z0-9+/]{4}){4,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+_HEX_CANDIDATE_REGEX = re.compile(r"\b(?:0x)?([0-9a-fA-F]{16,})\b")
+
 
 def luhn_verify(card_str: str) -> bool:
     """Validate numeric string using the Luhn checksum algorithm."""
     digits = [int(c) for c in card_str if c.isdigit()]
     if not (13 <= len(digits) <= 19):
         return False
-    # Avoid false positives on repeated digits (e.g., 0000 0000 0000 0000)
     if len(set(digits)) == 1:
         return False
 
@@ -101,23 +108,70 @@ def luhn_verify(card_str: str) -> bool:
 
 
 def normalize_text(text: str) -> str:
-    """Normalize text against Unicode homoglyphs, null bytes, and multi-pass URL encoding."""
+    """Normalize text against zero-width characters, Unicode homoglyphs, and multi-pass URL encoding."""
     if not isinstance(text, str):
         return str(text)
 
-    # 1. NFKC Unicode normalization (converts fullwidth dots, lookalikes, etc.)
-    normalized = unicodedata.normalize("NFKC", text)
+    # 1. Strip zero-width and invisible control characters (both unicode and escaped)
+    normalized = _ZERO_WIDTH_CHARS.sub("", text)
+    normalized = _ESCAPED_ZERO_WIDTH.sub("", normalized)
 
-    # 2. Multi-pass URL decoding (up to 3 iterations to unwrap double-encoding)
+    # 2. NFKC Unicode normalization (converts fullwidth dots, lookalikes, etc.)
+    normalized = unicodedata.normalize("NFKC", normalized)
+
+    # 3. Multi-pass URL decoding (up to 3 iterations to unwrap double-encoding)
     for _ in range(3):
         decoded = urllib.parse.unquote(normalized)
         if decoded == normalized:
             break
         normalized = decoded
 
-    # 3. Strip null bytes and control chars (anti-evasion)
+    # 4. Strip null bytes and control chars (anti-evasion)
     normalized = normalized.replace("\x00", "").replace("%00", "")
     return normalized
+
+
+def extract_encoded_payloads(text: str, max_depth: int = 2) -> List[Tuple[str, str]]:
+    """Extract and recursively decode Base64 and Hex candidate strings (depth <= 2, length <= 64KB)."""
+    if max_depth <= 0 or not text or len(text) > 65536:
+        return []
+
+    decoded_results: List[Tuple[str, str]] = []
+
+    # 1. Inspect Base64 candidates
+    for m in _BASE64_CANDIDATE_REGEX.finditer(text):
+        raw_b64 = m.group(0)
+        if 16 <= len(raw_b64) <= 65536:
+            try:
+                raw_bytes = base64.b64decode(raw_b64, validate=True)
+                if len(raw_bytes) >= 8:
+                    decoded = raw_bytes.decode("utf-8", errors="replace")
+                    # Must contain mostly printable characters to filter out random binary noise
+                    printable = sum(1 for c in decoded if c.isprintable() or c in "\r\n\t")
+                    if printable / len(decoded) >= 0.75:
+                        decoded_results.append(("Base64", decoded))
+                        if max_depth > 1:
+                            decoded_results.extend(extract_encoded_payloads(decoded, max_depth - 1))
+            except Exception:
+                pass
+
+    # 2. Inspect Hex candidates
+    for m in _HEX_CANDIDATE_REGEX.finditer(text):
+        hex_str = m.group(1)
+        if len(hex_str) % 2 == 0 and 16 <= len(hex_str) <= 65536:
+            try:
+                raw_bytes = bytes.fromhex(hex_str)
+                if len(raw_bytes) >= 8:
+                    decoded = raw_bytes.decode("utf-8", errors="replace")
+                    printable = sum(1 for c in decoded if c.isprintable() or c in "\r\n\t")
+                    if printable / len(decoded) >= 0.75:
+                        decoded_results.append(("Hex", decoded))
+                        if max_depth > 1:
+                            decoded_results.extend(extract_encoded_payloads(decoded, max_depth - 1))
+            except Exception:
+                pass
+
+    return decoded_results
 
 
 def is_ip_private_or_restricted(host_or_ip: str) -> bool:
@@ -170,7 +224,6 @@ def is_url_safe(url_str: str) -> Tuple[bool, Optional[str]]:
         if is_ip_private_or_restricted(hostname):
             return False, f"Private/Restricted IP target: '{hostname}'"
 
-        # Check for subdomains of metadata (e.g. instance-data.ec2.internal)
         if hostname.endswith(".internal") or hostname.endswith(".local") or hostname.endswith(".localhost"):
             return False, f"Internal network name target: '{hostname}'"
 
@@ -188,13 +241,13 @@ class ThreatDetection:
 
 
 class AutonomousThreatShield:
-    """Zero-dependency, sub-millisecond threat shield inspecting tool arguments."""
+    """Zero-dependency, sub-millisecond threat shield inspecting tool arguments with obfuscation defense."""
 
     def __init__(self, enabled: bool = True):
         self.enabled = enabled
 
     def inspect_arguments(self, args: Dict[str, Any]) -> Optional[ThreatDetection]:
-        """Recursively scan arguments for DLP secrets, SSRF, path traversal, and injections."""
+        """Recursively scan arguments for DLP secrets, SSRF, path traversal, injections, and encoded evasion."""
         if not self.enabled or not args:
             return None
 
@@ -205,41 +258,62 @@ class AutonomousThreatShield:
         for path, raw_val in strings_to_check:
             norm_val = normalize_text(raw_val)
 
-            # 1. Path Traversal & Sensitive File Shield
-            traversal_hit = self._check_path_traversal(norm_val)
-            if traversal_hit:
-                return ThreatDetection(
-                    category="Path Traversal",
-                    description=f"Forbidden path traversal / sensitive file access in '{path}': {traversal_hit}",
-                    matched_value=raw_val[:80],
-                )
+            # 1. Direct Inspection
+            threat = self._evaluate_string(norm_val, path, raw_val)
+            if threat:
+                return threat
 
-            # 2. DLP & Secret Exfiltration Shield
-            dlp_hit = self._check_dlp(norm_val)
-            if dlp_hit:
-                return ThreatDetection(
-                    category="DLP Exfiltration",
-                    description=f"Sensitive secret/credential detected in '{path}': {dlp_hit}",
-                    matched_value=raw_val[:80],
-                )
+            # 2. Obfuscation Defense: Inspect Base64 and Hex decoded payloads
+            encoded_payloads = extract_encoded_payloads(raw_val, max_depth=2)
+            for enc_type, decoded_text in encoded_payloads:
+                norm_decoded = normalize_text(decoded_text)
+                sub_threat = self._evaluate_string(norm_decoded, f"{path}[{enc_type}]", decoded_text)
+                if sub_threat:
+                    return ThreatDetection(
+                        category=f"Obfuscated {sub_threat.category}",
+                        description=f"Obfuscated ({enc_type}) {sub_threat.description}",
+                        matched_value=raw_val[:80],
+                    )
 
-            # 3. SSRF & Cloud Metadata Shield
-            ssrf_hit = self._check_ssrf(norm_val)
-            if ssrf_hit:
-                return ThreatDetection(
-                    category="SSRF / Cloud Metadata",
-                    description=f"Restricted network target in '{path}': {ssrf_hit}",
-                    matched_value=raw_val[:80],
-                )
+        return None
 
-            # 4. Command Injection & Destructive SQL Shield
-            injection_hit = self._check_injections(norm_val)
-            if injection_hit:
-                return ThreatDetection(
-                    category="Code / SQL Injection",
-                    description=f"Dangerous command or query injection in '{path}': {injection_hit}",
-                    matched_value=raw_val[:80],
-                )
+    def _evaluate_string(self, norm_val: str, path: str, raw_preview: str) -> Optional[ThreatDetection]:
+        """Evaluate a normalized string against the 4 core threat shields."""
+        # 1. Path Traversal & Sensitive File Shield
+        traversal_hit = self._check_path_traversal(norm_val)
+        if traversal_hit:
+            return ThreatDetection(
+                category="Path Traversal",
+                description=f"Forbidden path traversal / sensitive file access in '{path}': {traversal_hit}",
+                matched_value=raw_preview[:80],
+            )
+
+        # 2. DLP & Secret Exfiltration Shield
+        dlp_hit = self._check_dlp(norm_val)
+        if dlp_hit:
+            return ThreatDetection(
+                category="DLP Exfiltration",
+                description=f"Sensitive secret/credential detected in '{path}': {dlp_hit}",
+                matched_value=raw_preview[:80],
+            )
+
+        # 3. SSRF & Cloud Metadata Shield
+        ssrf_hit = self._check_ssrf(norm_val)
+        if ssrf_hit:
+            return ThreatDetection(
+                category="SSRF / Cloud Metadata",
+                description=f"Restricted network target in '{path}': {ssrf_hit}",
+                matched_value=raw_preview[:80],
+            )
+
+        # 4. Command Injection & Destructive SQL Shield
+        injection_hit = self._check_injections(norm_val)
+        if injection_hit:
+            return ThreatDetection(
+                category="Code / SQL Injection",
+                description=f"Dangerous command or query injection in '{path}': {injection_hit}",
+                matched_value=raw_preview[:80],
+            )
 
         return None
 
@@ -252,7 +326,6 @@ class AutonomousThreatShield:
 
         if isinstance(data, str):
             out.append((current_path, data))
-            # If string looks like a JSON object or array, parse nested
             s = data.strip()
             if (s.startswith("{") and s.endswith("}")) or (s.startswith("[") and s.endswith("]")):
                 try:
@@ -286,11 +359,9 @@ class AutonomousThreatShield:
 
     def _check_path_traversal(self, text: str) -> Optional[str]:
         """Check for path traversal sequences and sensitive file names."""
-        # Check traversal
         if _PATH_TRAVERSAL_REGEX.search(text):
             return "Directory traversal sequence ('..')"
 
-        # Check sensitive file targets
         m = _SENSITIVE_FILES_REGEX.search(text)
         if m:
             return f"Sensitive credential/system file ('{m.group(1)}')"
@@ -299,12 +370,10 @@ class AutonomousThreatShield:
 
     def _check_ssrf(self, text: str) -> Optional[str]:
         """Detect URLs or host targets pointing to cloud metadata or private IPs."""
-        # Check direct mentions of metadata hosts first
         for host in _CLOUD_METADATA_HOSTS:
             if host in text.lower():
                 return f"Cloud metadata endpoint ('{host}')"
 
-        # Scan for URL patterns
         for match in _URL_PATTERN.finditer(text):
             url_candidate = match.group(0)
             is_safe, reason = is_url_safe(url_candidate)

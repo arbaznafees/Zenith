@@ -9,9 +9,11 @@ from zenith.core.evaluator import SafeASTEvaluator, safe_interpolate
 from zenith.core.exceptions import (
     ContextMissingError,
     ContextTamperedError,
+    PolicyTamperedError,
     PolicyViolationError,
     UnsafeExpressionError,
 )
+from zenith.core.rate_limit import VelocityCircuitBreaker
 from zenith.core.shields import AutonomousThreatShield
 from zenith.core.taint import TaintDetector, get_session_taint_reason, is_session_tainted
 from zenith.core.types import Decision, EvaluationResult, RiskLevel
@@ -29,6 +31,7 @@ class PolicyEngine:
         )
         self.threat_shield = AutonomousThreatShield(enabled=policy.builtin_shields)
         self.taint_detector = TaintDetector()
+        self.circuit_breaker = VelocityCircuitBreaker()
 
     def evaluate(
         self,
@@ -137,6 +140,27 @@ class PolicyEngine:
             )
 
         tool_policy: ToolPolicy = self.policy.tools[tool_name]
+
+        # 4. Velocity & Cumulative Spend Circuit Breaker check
+        if tool_policy.rate_limit is not None:
+            raw_metric = None
+            if tool_policy.value_field and tool_policy.value_field in args:
+                raw_val = args[tool_policy.value_field]
+                if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+                    raw_metric = float(raw_val)
+
+            breaker_err = self.circuit_breaker.check_and_record(
+                tool_name=tool_name,
+                metric_value=raw_metric,
+                config=tool_policy.rate_limit,
+            )
+            if breaker_err:
+                return EvaluationResult(
+                    decision=Decision.BLOCK,
+                    rule_id="velocity-circuit-breaker",
+                    reason=breaker_err,
+                    risk_level=RiskLevel.HIGH,
+                )
 
         # Scope preparation for expression evaluation
         scope = {

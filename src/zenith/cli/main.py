@@ -116,10 +116,11 @@ def test(
     tool: str = typer.Option("execute_sql_query", "--tool", "-t", help="Tool name to simulate"),
     args_json: str = typer.Option('{"query": "SELECT * FROM users;"}', "--args", "-a", help="Tool arguments in JSON"),
     airgapped: bool = typer.Option(False, "--airgapped", help="Enforce strict air-gapped mode"),
+    require_signed: bool = typer.Option(False, "--require-signed", help="Require valid cryptographic policy signature"),
 ) -> None:
     """Test policy evaluation on a simulated tool call."""
     try:
-        policy = PolicyLoader.load_from_file(policy_path)
+        policy = PolicyLoader.load_from_file(policy_path, require_signed=require_signed)
         if airgapped:
             policy.airgapped = True
     except Exception as e:
@@ -305,6 +306,104 @@ def report(
 
     if open_browser:
         webbrowser.open(dest.resolve().as_uri())
+
+
+@app.command()
+def sign(
+    policy: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to policy YAML file to sign"),
+    key_env: str = typer.Option("ZENITH_SIGNING_KEY", "--key-env", help="Environment variable containing HMAC key"),
+    key: Optional[str] = typer.Option(None, "--key", "-k", help="Direct HMAC signing key"),
+    out: Optional[str] = typer.Option(None, "--out", "-o", help="Custom destination path for signature file"),
+) -> None:
+    """Cryptographically sign a zenith.yaml policy using HMAC-SHA256."""
+    import os
+    from zenith.policies.loader import sign_policy
+    signing_key = key or os.environ.get(key_env)
+    if not signing_key:
+        console.print(f"[bold red]Error:[/bold red] Signing key not found in --key or environment variable '{key_env}'.")
+        raise typer.Exit(1)
+    try:
+        sig = sign_policy(policy, signing_key, out_sig_path=out)
+        sig_dest = out or (policy + ".sig")
+        console.print(
+            Panel(
+                f"[bold green]✔ Policy Cryptographically Signed[/bold green]\n"
+                f"Policy File: [cyan]{Path(policy).resolve()}[/cyan]\n"
+                f"Signature File: [cyan]{Path(sig_dest).resolve()}[/cyan]\n"
+                f"HMAC-SHA256: [bold bright_yellow]{sig[:32]}...{sig[-8:]}[/bold bright_yellow]",
+                title="[bold white]⚡ ZENITH GOVERNANCE[/bold white]",
+                border_style="green",
+            )
+        )
+    except Exception as e:
+        console.print(f"[bold red]Error signing policy:[/bold red] {e}")
+        raise typer.Exit(1)
+
+
+@app.command()
+def verify(
+    policy: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to policy YAML file"),
+    key_env: str = typer.Option("ZENITH_SIGNING_KEY", "--key-env", help="Environment variable containing HMAC key"),
+    key: Optional[str] = typer.Option(None, "--key", "-k", help="Direct HMAC signing key"),
+    sig: Optional[str] = typer.Option(None, "--sig", "-s", help="Path to signature file"),
+) -> None:
+    """Verify the cryptographic HMAC-SHA256 signature of a zenith.yaml policy."""
+    import os
+    from zenith.policies.loader import verify_policy_signature
+    signing_key = key or os.environ.get(key_env)
+    if not signing_key:
+        console.print(f"[bold red]Error:[/bold red] Signing key not found in --key or environment variable '{key_env}'.")
+        raise typer.Exit(1)
+    is_valid = verify_policy_signature(policy, signing_key, sig_path=sig)
+    if is_valid:
+        console.print(
+            Panel(
+                f"[bold green]✔ Policy Integrity Verified: Signature is authentic and un-tampered.[/bold green]\n"
+                f"Policy: [cyan]{Path(policy).resolve()}[/cyan]",
+                title="[bold white]⚡ ZENITH VERIFIED[/bold white]",
+                border_style="green",
+            )
+        )
+    else:
+        console.print(
+            Panel(
+                f"[bold red]✖ Verification Failed: Policy content does not match signature or .sig file missing.[/bold red]\n"
+                f"Policy: [cyan]{Path(policy).resolve()}[/cyan]",
+                title="[bold white]🛑 SECURITY ALERT[/bold white]",
+                border_style="red",
+            )
+        )
+        raise typer.Exit(1)
+
+
+@app.command("audit-verify")
+def audit_verify(
+    log: str = typer.Option("zenith_audit.jsonl", "--log", "-l", help="Path to audit JSONL file"),
+) -> None:
+    """Verify the cryptographic hash-chain of a Zenith audit ledger."""
+    from zenith.core.audit import verify_audit_log
+    valid, count, error = verify_audit_log(log)
+    if valid:
+        console.print(
+            Panel(
+                f"[bold green]✔ Audit Ledger Verified: All {count} records pass cryptographic hash-chain validation.[/bold green]\n"
+                f"[dim]Zero deletions, insertions, or in-place modifications detected.[/dim]\n"
+                f"Ledger File: [cyan]{Path(log).resolve()}[/cyan]",
+                title="[bold white]⚡ TAMPER-EVIDENT LEDGER[/bold white]",
+                border_style="green",
+            )
+        )
+    else:
+        console.print(
+            Panel(
+                f"[bold red]✖ Audit Ledger Tampered: Integrity verification failed at line {count}![/bold red]\n"
+                f"Reason: [yellow]{error}[/yellow]\n"
+                f"Ledger File: [cyan]{Path(log).resolve()}[/cyan]",
+                title="[bold white]🛑 TAMPER DETECTED[/bold white]",
+                border_style="red",
+            )
+        )
+        raise typer.Exit(1)
 
 
 @app.command()

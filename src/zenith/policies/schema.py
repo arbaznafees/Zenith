@@ -47,6 +47,14 @@ class Tier2Semantic(BaseModel):
     intent_verification: Optional[Dict[str, Any]] = None
 
 
+class RateLimitConfig(BaseModel):
+    """Rate limit and financial circuit breaker configuration."""
+    model_config = ConfigDict(extra="forbid")
+
+    max_calls_per_minute: Optional[int] = None
+    max_value_per_hour: Optional[float] = None
+
+
 class ToolPolicy(BaseModel):
     """Security policy definition for a specific tool."""
     model_config = ConfigDict(extra="forbid")
@@ -57,6 +65,7 @@ class ToolPolicy(BaseModel):
     mode: Literal["deterministic", "semantic_only", "hybrid", "approval_only"] = "deterministic"
     tier1: Optional[Tier1Config] = None
     tier2_semantic: Optional[Tier2Semantic] = None
+    rate_limit: Optional[RateLimitConfig] = None
 
 
 class ZenithPolicy(BaseModel):
@@ -69,5 +78,6 @@ class ZenithPolicy(BaseModel):
     builtin_shields: bool = True
     strict_taint_block: bool = False
     airgapped: bool = False
+    require_signed_policy: bool = False
     audit_log: Optional[str] = None
     tools: Dict[str, ToolPolicy] = Field(default_factory=dict)
