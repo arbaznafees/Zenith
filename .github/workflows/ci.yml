@@ -28,13 +28,13 @@ jobs:
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          python -m pip install -e ".[all]" pytest
 
       - name: Run Test Suite
         env:
           PYTHONPATH: src
         run: |
-          pytest -v
+          python -m pytest -v
 
       - name: Run Exploit Benchmark
         env:
