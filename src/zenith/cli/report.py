@@ -1,22 +1,51 @@
-"""Self-contained static HTML security report generator for Zenith audit logs."""
+"""Self-contained static HTML security & activity report generator for Zenith audit logs."""
 
 import json
 import os
-from datetime import datetime
+from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sentinel Security Report") -> str:
-    """Generate a sleek, dark-mode, zero-dependency static HTML audit dashboard."""
-    total_events = len(events)
-    allow_count = sum(1 for e in events if e.get("decision") == "ALLOW")
-    block_count = sum(1 for e in events if e.get("decision") == "BLOCK")
-    approval_count = sum(1 for e in events if e.get("decision") == "REQUIRE_APPROVAL")
+def generate_html_report(
+    events: List[Dict[str, Any]],
+    title: str = "Zenith Sentinel Security & Activity Report",
+    target_date: Optional[str] = None,
+) -> str:
+    """Generate a sleek, dark-mode, zero-dependency static HTML executive audit dashboard."""
+    # Handle target_date filtering if specified
+    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    effective_filter_date = None
+    if target_date:
+        effective_filter_date = today_iso if target_date.lower() == "today" else target_date
+        filtered_events = [
+            e for e in events if e.get("timestamp", "").startswith(effective_filter_date)
+        ]
+    else:
+        filtered_events = list(events)
 
+    # Extract all distinct dates in dataset for selector
+    all_dates = sorted(
+        list({e.get("timestamp", "")[:10] for e in events if e.get("timestamp") and len(e.get("timestamp", "")) >= 10}),
+        reverse=True,
+    )
+
+    total_events = len(filtered_events)
+    allow_count = sum(1 for e in filtered_events if e.get("decision") == "ALLOW")
+    block_count = sum(1 for e in filtered_events if e.get("decision") == "BLOCK")
+    approval_count = sum(1 for e in filtered_events if e.get("decision") == "REQUIRE_APPROVAL")
     block_rate = (block_count / total_events * 100) if total_events > 0 else 0.0
-    latencies = [e.get("latency_us", 0.0) for e in events if "latency_us" in e]
+
+    latencies = [e.get("latency_us", 0.0) for e in filtered_events if "latency_us" in e]
     avg_latency = (sum(latencies) / len(latencies)) if latencies else 0.0
+
+    # Total metric value (e.g. monetary volume)
+    total_metric_value = sum(
+        float(e.get("metric_value", 0.0) or 0.0)
+        for e in filtered_events
+        if e.get("metric_value") is not None
+    )
 
     # Bucket latencies
     lat_under_50 = sum(1 for l in latencies if l < 50)
@@ -24,9 +53,56 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
     lat_100_500 = sum(1 for l in latencies if 100 <= l < 500)
     lat_over_500 = sum(1 for l in latencies if l >= 500)
 
-    # Tool breakdown
+    # Group by category
+    categories_stats: Dict[str, Dict[str, Any]] = defaultdict(
+        lambda: {"total": 0, "allow": 0, "block": 0, "approval": 0, "metric_sum": 0.0}
+    )
+    for e in filtered_events:
+        cat = e.get("category") or "general"
+        dec = e.get("decision", "UNKNOWN")
+        categories_stats[cat]["total"] += 1
+        if dec == "ALLOW":
+            categories_stats[cat]["allow"] += 1
+        elif dec == "BLOCK":
+            categories_stats[cat]["block"] += 1
+        elif dec == "REQUIRE_APPROVAL":
+            categories_stats[cat]["approval"] += 1
+
+        val = e.get("metric_value")
+        if val is not None and isinstance(val, (int, float)):
+            categories_stats[cat]["metric_sum"] += float(val)
+
+    # Group by agent_id
+    agents_stats: Dict[str, Dict[str, Any]] = defaultdict(
+        lambda: {
+            "total": 0,
+            "allow": 0,
+            "block": 0,
+            "approval": 0,
+            "metric_sum": 0.0,
+            "tools": defaultdict(int),
+        }
+    )
+    for e in filtered_events:
+        aid = e.get("agent_id") or "unassigned"
+        dec = e.get("decision", "UNKNOWN")
+        tname = e.get("tool_name", "unknown")
+        agents_stats[aid]["total"] += 1
+        agents_stats[aid]["tools"][tname] += 1
+        if dec == "ALLOW":
+            agents_stats[aid]["allow"] += 1
+        elif dec == "BLOCK":
+            agents_stats[aid]["block"] += 1
+        elif dec == "REQUIRE_APPROVAL":
+            agents_stats[aid]["approval"] += 1
+
+        val = e.get("metric_value")
+        if val is not None and isinstance(val, (int, float)):
+            agents_stats[aid]["metric_sum"] += float(val)
+
+    # Tool breakdown for top tools chart
     tool_counts: Dict[str, Dict[str, int]] = {}
-    for e in events:
+    for e in filtered_events:
         tname = e.get("tool_name", "unknown")
         dec = e.get("decision", "UNKNOWN")
         if tname not in tool_counts:
@@ -34,7 +110,16 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
         if dec in tool_counts[tname]:
             tool_counts[tname][dec] += 1
 
-    events_json = json.dumps(events, default=str)
+    # Format helpers
+    def format_metric(cat_name: str, val: float) -> str:
+        if val == 0:
+            return "$0.00" if cat_name.lower() in ("payments", "finance", "billing") else "0"
+        if cat_name.lower() in ("payments", "finance", "billing") or "amount" in cat_name.lower():
+            # If value looks like cents (> 100 and typically large integer) or dollars
+            return f"${val:,.2f}"
+        return f"{val:,.2f}"
+
+    date_filter_display = effective_filter_date or "All Recorded Activity"
 
     html_content = f"""<!DOCTYPE html>
 <html lang="en">
@@ -58,6 +143,8 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       --yellow: #F59E0B;
       --yellow-bg: rgba(245, 158, 11, 0.12);
       --purple: #8B5CF6;
+      --purple-bg: rgba(139, 92, 246, 0.12);
+      --blue: #3B82F6;
       --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
       --mono: "JetBrains Mono", Consolas, "Fira Code", monospace;
     }}
@@ -77,6 +164,8 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       padding-bottom: 24px;
       border-bottom: 1px solid var(--card-border);
       margin-bottom: 32px;
+      flex-wrap: wrap;
+      gap: 16px;
     }}
     .brand {{
       display: flex;
@@ -101,6 +190,25 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       font-size: 13px;
       color: var(--text-muted);
     }}
+    .controls-group {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }}
+    .date-select {{
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      outline: none;
+      cursor: pointer;
+    }}
+    .date-select:focus {{
+      border-color: var(--cyan);
+    }}
     .status-pill {{
       display: flex;
       align-items: center;
@@ -119,10 +227,29 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       background: var(--green);
       box-shadow: 0 0 10px var(--green);
     }}
+    .section-title {{
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }}
+    .section-title span.tag {{
+      font-size: 11px;
+      font-family: var(--mono);
+      font-weight: 600;
+      background: rgba(0, 240, 255, 0.12);
+      color: var(--cyan);
+      padding: 2px 8px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }}
     .kpi-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 20px;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
       margin-bottom: 32px;
     }}
     .kpi-card {{
@@ -137,15 +264,15 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       transform: translateY(-2px);
     }}
     .kpi-label {{
-      font-size: 12px;
-      font-weight: 600;
+      font-size: 11px;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.8px;
       color: var(--text-muted);
       margin-bottom: 8px;
     }}
     .kpi-value {{
-      font-size: 28px;
+      font-size: 26px;
       font-weight: 800;
       letter-spacing: -1px;
       font-family: var(--mono);
@@ -155,20 +282,69 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       color: var(--text-muted);
       margin-top: 4px;
     }}
-    .charts-grid {{
+
+    /* Category Cards Grid */
+    .category-grid {{
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 24px;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
       margin-bottom: 32px;
     }}
-    @media (max-width: 900px) {{
-      .charts-grid {{ grid-template-columns: 1fr; }}
+    .category-card {{
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
     }}
+    .category-header {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }}
+    .category-name {{
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--cyan);
+      font-family: var(--mono);
+    }}
+    .category-total {{
+      font-size: 18px;
+      font-weight: 800;
+      font-family: var(--mono);
+    }}
+    .category-stats-row {{
+      display: flex;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 8px;
+    }}
+    .category-val-badge {{
+      display: inline-block;
+      margin-top: 8px;
+      padding: 4px 8px;
+      background: var(--purple-bg);
+      border: 1px solid rgba(139, 92, 246, 0.3);
+      color: var(--purple);
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: var(--mono);
+    }}
+
+    /* Panels & Tables */
     .panel {{
       background: var(--card-bg);
       border: 1px solid var(--card-border);
       border-radius: 12px;
       padding: 24px;
+      margin-bottom: 32px;
     }}
     .panel-header {{
       display: flex;
@@ -180,6 +356,15 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       font-size: 15px;
       font-weight: 700;
       letter-spacing: -0.3px;
+    }}
+    .charts-grid {{
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-bottom: 32px;
+    }}
+    @media (max-width: 900px) {{
+      .charts-grid {{ grid-template-columns: 1fr; }}
     }}
     .bar-row {{
       display: flex;
@@ -221,6 +406,7 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       border: 1px solid var(--card-border);
       border-radius: 12px;
       overflow: hidden;
+      margin-bottom: 32px;
     }}
     .table-toolbar {{
       display: flex;
@@ -229,6 +415,7 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       padding: 16px 20px;
       border-bottom: 1px solid var(--card-border);
       gap: 16px;
+      flex-wrap: wrap;
     }}
     .search-input {{
       background: #0B0F17;
@@ -251,7 +438,7 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
     }}
     th {{
       text-align: left;
-      padding: 12px 20px;
+      padding: 12px 18px;
       font-size: 11px;
       font-weight: 700;
       text-transform: uppercase;
@@ -261,7 +448,7 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       border-bottom: 1px solid var(--card-border);
     }}
     td {{
-      padding: 14px 20px;
+      padding: 12px 18px;
       border-bottom: 1px solid var(--card-border);
       vertical-align: middle;
     }}
@@ -270,7 +457,7 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
     }}
     .badge {{
       display: inline-block;
-      padding: 3px 10px;
+      padding: 3px 8px;
       border-radius: 6px;
       font-size: 11px;
       font-weight: 700;
@@ -282,9 +469,12 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
     .badge-approval,
     .badge-require-approval,
     .badge-require_approval {{ background: var(--yellow-bg); color: var(--yellow); border: 1px solid rgba(245, 158, 11, 0.3); }}
+    .badge-secure {{ background: var(--green-bg); color: var(--green); }}
+    .badge-flagged {{ background: var(--red-bg); color: var(--red); }}
+    .badge-gated {{ background: var(--yellow-bg); color: var(--yellow); }}
     .mono {{ font-family: var(--mono); font-size: 12px; }}
     .args-cell {{
-      max-width: 320px;
+      max-width: 260px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -299,21 +489,29 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
     <div class="brand">
       <div class="logo-badge">ZENITH</div>
       <div class="title-group">
-        <h1>Sentinel Security Dashboard</h1>
-        <p>Runtime Action Authorization & Policy Enforcement Telemetry</p>
+        <h1>Multi-Agent Activity & Security Dashboard</h1>
+        <p>End-of-day telemetry, runtime action authorization, and resource metrics</p>
       </div>
     </div>
-    <div class="status-pill">
-      <span class="dot"></span>
-      <span>RUNTIME ACTIVE</span>
+    <div class="controls-group">
+      <select id="dateFilterSelect" class="date-select" onchange="filterByDate(this.value)">
+        <option value="ALL" {"selected" if not effective_filter_date else ""}>All Dates ({len(events)} events)</option>
+        <option value="{today_iso}" {"selected" if effective_filter_date == today_iso else ""}>Today ({today_iso})</option>
+        {"".join([f'<option value="{d}" {"selected" if effective_filter_date == d and d != today_iso else ""}>{d}</option>' for d in all_dates if d != today_iso])}
+      </select>
+      <div class="status-pill">
+        <span class="dot"></span>
+        <span class="mono">ACTIVE · {date_filter_display}</span>
+      </div>
     </div>
   </header>
 
+  <!-- High-level Security & Operational KPIs -->
   <section class="kpi-grid">
     <div class="kpi-card">
       <div class="kpi-label">Total Invocations</div>
       <div class="kpi-value" style="color: var(--cyan);">{total_events:,}</div>
-      <div class="kpi-subtext">Tool calls evaluated</div>
+      <div class="kpi-subtext">Evaluated agent actions</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Blocked Attacks</div>
@@ -326,12 +524,84 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       <div class="kpi-subtext">High-risk actions held</div>
     </div>
     <div class="kpi-card">
+      <div class="kpi-label">Total Value Tracked</div>
+      <div class="kpi-value" style="color: var(--purple);">${total_metric_value:,.2f}</div>
+      <div class="kpi-subtext">Processed metric volume</div>
+    </div>
+    <div class="kpi-card">
       <div class="kpi-label">Avg Runtime Overhead</div>
       <div class="kpi-value" style="color: var(--green);">{avg_latency:.1f} µs</div>
       <div class="kpi-subtext">Target: &lt; 2,000 µs (Safe AST)</div>
     </div>
   </section>
 
+  <!-- Activity by Category Summary Grid -->
+  <div class="section-title">
+    Activity by Tool Category
+    <span class="tag">{len(categories_stats)} Categories</span>
+  </div>
+  <section class="category-grid">
+    {"".join([f'''
+    <div class="category-card">
+      <div>
+        <div class="category-header">
+          <span class="category-name">{cat}</span>
+          <span class="category-total">{stats["total"]} calls</span>
+        </div>
+        <div class="bar-track" style="margin-bottom: 8px;">
+          <div class="bar-fill" style="width: {(stats["total"] / max(total_events, 1) * 100):.1f}%;"></div>
+        </div>
+        <div class="category-stats-row">
+          <span style="color: var(--green);">✔ {stats["allow"]} allowed</span>
+          <span style="color: var(--red);">✘ {stats["block"]} blocked</span>
+          <span style="color: var(--yellow);">⚠ {stats["approval"]} gated</span>
+        </div>
+      </div>
+      {f'<div class="category-val-badge">Total Volume: {format_metric(cat, stats["metric_sum"])}</div>' if stats["metric_sum"] > 0 else ''}
+    </div>''' for cat, stats in sorted(categories_stats.items(), key=lambda x: x[1]["total"], reverse=True)])}
+  </section>
+
+  <!-- Multi-Agent Activity & Security Breakdown Table -->
+  <section class="table-container">
+    <div class="table-toolbar">
+      <div class="section-title" style="margin: 0;">
+        Multi-Agent Fleet Breakdown
+        <span class="tag">{len(agents_stats)} Active Agents</span>
+      </div>
+      <span class="mono" style="color: var(--text-muted); font-size: 12px;">Aggregated by agent_id</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Agent ID</th>
+          <th>Total Actions</th>
+          <th>Allowed</th>
+          <th>Blocked</th>
+          <th>Approvals</th>
+          <th>Metric Value</th>
+          <th>Top Invoked Tools</th>
+          <th>Security Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {"".join([f'''
+        <tr>
+          <td class="mono" style="font-weight: 700; color: var(--cyan);">{aid}</td>
+          <td class="mono" style="font-weight: 600;">{astats["total"]}</td>
+          <td><span class="badge badge-allow">{astats["allow"]}</span></td>
+          <td><span class="badge badge-block">{astats["block"]}</span></td>
+          <td><span class="badge badge-approval">{astats["approval"]}</span></td>
+          <td class="mono" style="font-weight: 600; color: var(--purple);">${astats["metric_sum"]:,.2f}</td>
+          <td class="mono" style="color: var(--text-muted); font-size: 11px;">{", ".join([f"{t} ({c})" for t, c in list(astats["tools"].items())[:3]])}</td>
+          <td>
+            {f'<span class="badge badge-flagged">FLAGGED</span>' if astats["block"] > 0 else (f'<span class="badge badge-gated">ATTENTION</span>' if astats["approval"] > 0 else '<span class="badge badge-secure">NORMAL</span>')}
+          </td>
+        </tr>''' for aid, astats in sorted(agents_stats.items(), key=lambda x: x[1]["total"], reverse=True)])}
+      </tbody>
+    </table>
+  </section>
+
+  <!-- Latency and Tools Charts -->
   <section class="charts-grid">
     <div class="panel">
       <div class="panel-header">
@@ -384,17 +654,21 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
     </div>
   </section>
 
+  <!-- Detailed Audit Trail Table with Search -->
   <section class="table-container">
     <div class="table-toolbar">
       <h2 class="panel-title">Security Event Audit Trail</h2>
-      <input type="text" id="searchInput" class="search-input" placeholder="Search by tool, rule, or reason..." onkeyup="filterTable()">
+      <input type="text" id="searchInput" class="search-input" placeholder="Search by tool, agent, rule, or reason..." onkeyup="filterTable()">
     </div>
     <table id="auditTable">
       <thead>
         <tr>
           <th>Timestamp</th>
           <th>Decision</th>
+          <th>Agent ID</th>
           <th>Tool Name</th>
+          <th>Category</th>
+          <th>Metric Val</th>
           <th>Rule ID</th>
           <th>Reason</th>
           <th>Latency</th>
@@ -403,19 +677,22 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
       </thead>
       <tbody>
         {"".join([f'''
-        <tr>
+        <tr data-date="{e.get("timestamp", "")[:10]}">
           <td class="mono" style="color: var(--text-muted);">{e.get("timestamp", "")[:19].replace("T", " ")}</td>
           <td>
             <span class="badge badge-{e.get("decision", "allow").lower().replace("_", "-")}">
               {e.get("decision", "ALLOW")}
             </span>
           </td>
+          <td class="mono" style="color: var(--cyan);">{e.get("agent_id") or "unassigned"}</td>
           <td class="mono" style="font-weight: 600;">{e.get("tool_name", "")}</td>
+          <td class="mono" style="color: var(--text-muted);">{e.get("category") or "general"}</td>
+          <td class="mono" style="color: var(--purple); font-weight: 600;">{f'${e.get("metric_value"):,.2f}' if e.get("metric_value") is not None else "-"}</td>
           <td class="mono" style="color: var(--cyan);">{e.get("rule_id") or "default"}</td>
           <td>{e.get("reason", "")}</td>
           <td class="mono">{e.get("latency_us", 0):.1f} µs</td>
           <td class="args-cell" title="{json.dumps(e.get("args", {}))}">{json.dumps(e.get("args", {}))}</td>
-        </tr>''' for e in reversed(events[-50:])])}
+        </tr>''' for e in reversed(filtered_events[-100:])])}
       </tbody>
     </table>
   </section>
@@ -428,6 +705,18 @@ def generate_html_report(events: List[Dict[str, Any]], title: str = "Zenith Sent
         const text = row.textContent.toLowerCase();
         row.style.display = text.includes(query) ? "" : "none";
       }});
+    }}
+
+    function filterByDate(dateVal) {{
+      const rows = document.querySelectorAll("#auditTable tbody tr");
+      if (dateVal === "ALL") {{
+        rows.forEach(r => r.style.display = "");
+      }} else {{
+        rows.forEach(r => {{
+          const rDate = r.getAttribute("data-date");
+          r.style.display = (rDate === dateVal) ? "" : "none";
+        }});
+      }}
     }}
   </script>
 </body>

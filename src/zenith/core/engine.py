@@ -50,6 +50,15 @@ class PolicyEngine:
         )
         latency_us = (time.perf_counter() - t0) * 1_000_000
 
+        # Extract tool category and metric value if configured in policy
+        tool_policy = self.policy.tools.get(tool_name)
+        category = tool_policy.category if (tool_policy and tool_policy.category) else "general"
+        metric_value = None
+        if tool_policy and tool_policy.value_field and tool_policy.value_field in args:
+            raw_val = args[tool_policy.value_field]
+            if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+                metric_value = float(raw_val)
+
         # Log audit entry
         active_ctx = context or get_current_context(require_context=False)
         self.audit_logger.log(
@@ -64,6 +73,8 @@ class PolicyEngine:
             agent_id=active_ctx.agent_id if active_ctx else None,
             user_id=active_ctx.user_id if active_ctx else None,
             metadata=result.metadata,
+            category=category,
+            metric_value=metric_value,
         )
 
         return result

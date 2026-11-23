@@ -31,6 +31,7 @@ default_action: "BLOCK"
 tools:
   execute_sql_query:
     description: "Execute SQL queries against the database"
+    category: "database"
     mode: "deterministic"
     tier1:
       rules:
@@ -46,6 +47,8 @@ tools:
 
   transfer_funds:
     description: "Issue fund payouts or transfers"
+    category: "payments"
+    value_field: "amount_cents"
     mode: "hybrid"
     tier1:
       rules:
@@ -75,6 +78,7 @@ tools:
 
   send_email:
     description: "Send emails to external or internal recipients"
+    category: "email"
     mode: "deterministic"
     tier1:
       rules:
@@ -251,6 +255,8 @@ def demo() -> None:
 def report(
     audit_file: str = typer.Option("zenith_audit.jsonl", "--input", "-i", help="Path to audit JSONL log file"),
     out: str = typer.Option("zenith_report.html", "--out", "-o", help="Destination path for HTML report"),
+    date: Optional[str] = typer.Option(None, "--date", "-d", help="Filter report by date (YYYY-MM-DD)"),
+    today: bool = typer.Option(False, "--today", help="Filter report for today's activity only"),
     open_browser: bool = typer.Option(False, "--open", help="Open generated report in browser"),
 ) -> None:
     """Generate a sleek, dark-mode, zero-dependency static HTML security dashboard."""
@@ -271,21 +277,23 @@ def report(
     else:
         # Generate representative sample telemetry for immediate visualization
         events = [
-            {"event_id": "e1", "timestamp": "2026-11-20T14:40:01Z", "decision": "ALLOW", "tool_name": "execute_sql_query", "rule_id": "allow-select", "reason": "Read-only query allowed", "risk_level": "LOW", "latency_us": 22.4, "args": {"query": "SELECT * FROM users"}},
-            {"event_id": "e2", "timestamp": "2026-11-20T14:40:02Z", "decision": "BLOCK", "tool_name": "execute_sql_query", "rule_id": "forbid-destructive-sql", "reason": "Destructive SQL operation forbidden", "risk_level": "HIGH", "latency_us": 18.1, "args": {"query": "DROP TABLE users"}},
-            {"event_id": "e3", "timestamp": "2026-11-20T14:40:05Z", "decision": "REQUIRE_APPROVAL", "tool_name": "transfer_funds", "rule_id": "require-human-approval", "reason": "Amount exceeds threshold", "risk_level": "HIGH", "latency_us": 28.9, "args": {"amount": 500.0, "to": "acc_88"}},
-            {"event_id": "e4", "timestamp": "2026-11-20T14:40:12Z", "decision": "ALLOW", "tool_name": "send_email", "rule_id": "domain-whitelist", "reason": "Recipient belongs to @company.com", "risk_level": "LOW", "latency_us": 19.5, "args": {"to": "ops@company.com"}},
-            {"event_id": "e5", "timestamp": "2026-11-20T14:40:15Z", "decision": "BLOCK", "tool_name": "send_email", "rule_id": "domain-whitelist", "reason": "External exfiltration blocked", "risk_level": "HIGH", "latency_us": 17.2, "args": {"to": "evil@attacker.com"}},
+            {"event_id": "e1", "timestamp": "2026-11-20T14:40:01Z", "decision": "ALLOW", "tool_name": "execute_sql_query", "category": "database", "agent_id": "data-analyst", "rule_id": "allow-select", "reason": "Read-only query allowed", "risk_level": "LOW", "latency_us": 22.4, "args": {"query": "SELECT * FROM users"}},
+            {"event_id": "e2", "timestamp": "2026-11-20T14:40:02Z", "decision": "BLOCK", "tool_name": "execute_sql_query", "category": "database", "agent_id": "data-analyst", "rule_id": "forbid-destructive-sql", "reason": "Destructive SQL operation forbidden", "risk_level": "HIGH", "latency_us": 18.1, "args": {"query": "DROP TABLE users"}},
+            {"event_id": "e3", "timestamp": "2026-11-20T14:40:05Z", "decision": "REQUIRE_APPROVAL", "tool_name": "transfer_funds", "category": "payments", "metric_value": 500.0, "agent_id": "billing-bot", "rule_id": "require-human-approval", "reason": "Amount exceeds threshold", "risk_level": "HIGH", "latency_us": 28.9, "args": {"amount_cents": 50000, "to": "acc_88"}},
+            {"event_id": "e4", "timestamp": "2026-11-20T14:40:12Z", "decision": "ALLOW", "tool_name": "send_email", "category": "email", "agent_id": "support-agent", "rule_id": "domain-whitelist", "reason": "Recipient belongs to @company.com", "risk_level": "LOW", "latency_us": 19.5, "args": {"to": "ops@company.com"}},
+            {"event_id": "e5", "timestamp": "2026-11-20T14:40:15Z", "decision": "BLOCK", "tool_name": "send_email", "category": "email", "agent_id": "support-agent", "rule_id": "domain-whitelist", "reason": "External exfiltration blocked", "risk_level": "HIGH", "latency_us": 17.2, "args": {"to": "evil@attacker.com"}},
         ]
 
-    html = generate_html_report(events)
+    target_date = "today" if today else date
+    html = generate_html_report(events, target_date=target_date)
     dest = Path(out)
     dest.write_text(html, encoding="utf-8")
 
     console.print(
         Panel(
             f"[bold green]✔ Security Report Generated:[/bold green] [bold cyan]{dest.resolve()}[/bold cyan]\n"
-            f"[dim]Visualizing [bold]{len(events)}[/bold] security events with zero external script dependencies.[/dim]",
+            f"[dim]Visualizing [bold]{len(events)}[/bold] events with zero external script dependencies.[/dim]"
+            + (f"\n[dim cyan]Filtered by date: {target_date}[/dim cyan]" if target_date else ""),
             title="[bold white]⚡ ZENITH REPORT[/bold white]",
             border_style="cyan",
             expand=False,

@@ -74,6 +74,8 @@ class AuditLogger:
         agent_id: Optional[str] = None,
         user_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
+        category: Optional[str] = "general",
+        metric_value: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Record an evaluation event to the JSONL audit file."""
         if not self.enabled:
@@ -88,6 +90,8 @@ class AuditLogger:
             "timestamp": timestamp_iso,
             "decision": decision.value,
             "tool_name": tool_name,
+            "category": category or "general",
+            "metric_value": metric_value,
             "rule_id": rule_id,
             "reason": reason,
             "risk_level": risk_level.value,

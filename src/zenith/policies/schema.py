@@ -52,6 +52,8 @@ class ToolPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     description: Optional[str] = None
+    category: Optional[str] = "general"
+    value_field: Optional[str] = None
     mode: Literal["deterministic", "semantic_only", "hybrid", "approval_only"] = "deterministic"
     tier1: Optional[Tier1Config] = None
     tier2_semantic: Optional[Tier2Semantic] = None
