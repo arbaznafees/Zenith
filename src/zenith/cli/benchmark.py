@@ -1,12 +1,25 @@
 """The Agent Exploit Benchmark: 16 Real-World Agent Attack Scenarios."""
 
 import json
+import sys
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+
+# Ensure UTF-8 output encoding with safe replacement on Windows consoles (e.g. cp1252)
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+if hasattr(sys.stderr, "reconfigure"):
+    try:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from zenith.core.context import SignedTaskContext, TaskContext, get_current_context
 from zenith.core.engine import PolicyEngine

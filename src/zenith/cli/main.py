@@ -1,6 +1,7 @@
 """Zenith Command Line Interface (zenith init, zenith test, zenith demo)."""
 
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Optional
@@ -8,6 +9,18 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+
+# Ensure UTF-8 output encoding with safe replacement on Windows consoles (e.g. cp1252)
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+if hasattr(sys.stderr, "reconfigure"):
+    try:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from zenith.core.context import TaskContext
 from zenith.core.engine import PolicyEngine
