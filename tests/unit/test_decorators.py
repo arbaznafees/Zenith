@@ -67,7 +67,7 @@ def test_sync_decorator_allow_and_block():
         # BLOCK
         with pytest.raises(PolicyViolationError) as exc_info:
             execute_sql(query="DROP TABLE users")
-        assert "DROP statement forbidden" in str(exc_info.value)
+        assert "DROP" in str(exc_info.value)
 
 
 def _run_coro(coro):
@@ -87,7 +87,7 @@ def test_async_decorator_allow_and_block():
             with pytest.raises(PolicyViolationError) as exc_info:
                 coro_block = execute_sql_async(query="DROP DATABASE production")
                 _run_coro(coro_block)
-            assert "DROP statement forbidden" in str(exc_info.value)
+            assert "DROP" in str(exc_info.value)
 
     _run_coro(_run())
 

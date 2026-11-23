@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, Optional, Union
 
 from zenith.core.engine import PolicyEngine
 from zenith.core.exceptions import PolicyViolationError
+from zenith.core.taint import mark_session_tainted
 from zenith.core.types import Decision
 from zenith.policies.loader import PolicyLoader
 from zenith.policies.schema import ZenithPolicy
@@ -71,7 +72,11 @@ def zenith_protect(
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 call_args = _bind_args(*args, **kwargs)
                 _enforce(call_args)
-                return await fn(*args, **kwargs)
+                result = await fn(*args, **kwargs)
+                taint = engine.taint_detector.scan_output(result)
+                if taint:
+                    mark_session_tainted(f"Indirect prompt injection ({taint.pattern_name}): '{taint.matched_text}'")
+                return result
 
             return async_wrapper
         else:
@@ -79,7 +84,11 @@ def zenith_protect(
             def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
                 call_args = _bind_args(*args, **kwargs)
                 _enforce(call_args)
-                return fn(*args, **kwargs)
+                result = fn(*args, **kwargs)
+                taint = engine.taint_detector.scan_output(result)
+                if taint:
+                    mark_session_tainted(f"Indirect prompt injection ({taint.pattern_name}): '{taint.matched_text}'")
+                return result
 
             return sync_wrapper
 

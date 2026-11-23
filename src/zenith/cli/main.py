@@ -115,10 +115,13 @@ def test(
     policy_path: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to policy YAML file"),
     tool: str = typer.Option("execute_sql_query", "--tool", "-t", help="Tool name to simulate"),
     args_json: str = typer.Option('{"query": "SELECT * FROM users;"}', "--args", "-a", help="Tool arguments in JSON"),
+    airgapped: bool = typer.Option(False, "--airgapped", help="Enforce strict air-gapped mode"),
 ) -> None:
     """Test policy evaluation on a simulated tool call."""
     try:
         policy = PolicyLoader.load_from_file(policy_path)
+        if airgapped:
+            policy.airgapped = True
     except Exception as e:
         console.print(f"[red]Error loading policy:[/red] {e}")
         raise typer.Exit(1)

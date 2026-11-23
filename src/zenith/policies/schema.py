@@ -66,5 +66,8 @@ class ZenithPolicy(BaseModel):
     version: str = "1.0"
     policy_id: str
     default_action: Decision = Decision.BLOCK
+    builtin_shields: bool = True
+    strict_taint_block: bool = False
+    airgapped: bool = False
     audit_log: Optional[str] = None
     tools: Dict[str, ToolPolicy] = Field(default_factory=dict)

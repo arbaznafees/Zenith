@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import Any, Dict, Set
 
 from zenith.core.exceptions import UnsafeExpressionError
+from zenith.core.shields import contains_pii, is_public_url, is_safe_path, matches
 
 # Disallowed dunder and private attribute pattern
 _FORBIDDEN_ATTR_PATTERN = re.compile(r"^_{1,2}.*")
@@ -35,6 +36,10 @@ _SAFE_BUILTINS: Dict[str, Any] = {
     "int": int,
     "float": float,
     "bool": bool,
+    "matches": matches,
+    "contains_pii": contains_pii,
+    "is_safe_path": is_safe_path,
+    "is_public_url": is_public_url,
 }
 
 # Permitted AST node types for safe condition evaluation

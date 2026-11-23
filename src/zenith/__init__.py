@@ -16,7 +16,10 @@ from zenith.sdk.langchain import protect_langchain_tools
 from zenith.policies.loader import PolicyLoader
 from zenith.policies.schema import ZenithPolicy
 
-__version__ = "0.1.0"
+from zenith.core.shields import AutonomousThreatShield
+from zenith.core.taint import TaintDetector, is_session_tainted, mark_session_tainted, clear_session_taint
+
+__version__ = "0.2.0"
 __all__ = [
     "Decision",
     "RiskLevel",
@@ -29,6 +32,11 @@ __all__ = [
     "get_current_context",
     "AuditLogger",
     "PolicyTracer",
+    "AutonomousThreatShield",
+    "TaintDetector",
+    "is_session_tainted",
+    "mark_session_tainted",
+    "clear_session_taint",
     "zenith_protect",
     "protect_langchain_tools",
     "PolicyLoader",

@@ -12,6 +12,8 @@ from zenith.core.exceptions import (
     PolicyViolationError,
     UnsafeExpressionError,
 )
+from zenith.core.shields import AutonomousThreatShield
+from zenith.core.taint import TaintDetector, get_session_taint_reason, is_session_tainted
 from zenith.core.types import Decision, EvaluationResult, RiskLevel
 from zenith.policies.schema import Tier1Rule, ToolPolicy, ZenithPolicy
 
@@ -25,6 +27,8 @@ class PolicyEngine:
             log_path=policy.audit_log,
             enabled=bool(policy.audit_log != "disabled"),
         )
+        self.threat_shield = AutonomousThreatShield(enabled=policy.builtin_shields)
+        self.taint_detector = TaintDetector()
 
     def evaluate(
         self,
@@ -86,6 +90,25 @@ class PolicyEngine:
         context: Optional[SignedTaskContext] = None,
         require_context: bool = False,
     ) -> EvaluationResult:
+        # 0. Session Taint Tracking Defense
+        if is_session_tainted():
+            taint_reason = get_session_taint_reason() or "Indirect prompt injection detected in prior tool output"
+            if self.policy.strict_taint_block:
+                return EvaluationResult(
+                    decision=Decision.BLOCK,
+                    rule_id="taint-tracking-defense",
+                    reason=f"Session Tainted: {taint_reason}. Action blocked by strict taint policy.",
+                    risk_level=RiskLevel.CRITICAL,
+                )
+            else:
+                return EvaluationResult(
+                    decision=Decision.REQUIRE_APPROVAL,
+                    rule_id="taint-tracking-defense",
+                    reason=f"Session Tainted: {taint_reason}. Action escalated to human approval.",
+                    prompt_message=f"Approve action '{tool_name}' for TAINTED session? ({taint_reason})",
+                    risk_level=RiskLevel.HIGH,
+                )
+
         # 1. Validate Context integrity
         active_context = context or get_current_context(require_context=require_context)
         if active_context is not None and not active_context.verify():
@@ -93,7 +116,19 @@ class PolicyEngine:
                 f"Security Violation: Context signature mismatch for task '{active_context.task_id}'."
             )
 
-        # 2. Tool policy lookup
+        # 2. Autonomous Threat Shield Inspection (DLP, SSRF, Path Traversal, Injections)
+        if self.policy.builtin_shields:
+            threat = self.threat_shield.inspect_arguments(args)
+            if threat:
+                return EvaluationResult(
+                    decision=Decision.BLOCK,
+                    rule_id="builtin-threat-shield",
+                    reason=f"Autonomous Threat Shield violation ({threat.category}): {threat.description}",
+                    risk_level=RiskLevel.CRITICAL,
+                    metadata={"threat_category": threat.category, "matched_value": threat.matched_value},
+                )
+
+        # 3. Tool policy lookup
         if tool_name not in self.policy.tools:
             return EvaluationResult(
                 decision=self.policy.default_action,
@@ -143,6 +178,13 @@ class PolicyEngine:
 
         if tool_policy.mode in ("hybrid", "semantic_only") and tool_policy.tier2_semantic:
             if tool_policy.tier2_semantic.enabled:
+                if self.policy.airgapped:
+                    return EvaluationResult(
+                        decision=Decision.BLOCK,
+                        rule_id="airgapped-mode-defense",
+                        reason="Air-gapped mode active: Outbound Tier 2 LLM network verification is forbidden.",
+                        risk_level=RiskLevel.HIGH,
+                    )
                 # Delegate to Tier 2 semantic analysis if enabled
                 return self._evaluate_tier2_semantic(tool_policy, args, active_context)
 
