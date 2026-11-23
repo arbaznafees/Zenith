@@ -1,12 +1,37 @@
 """Integration tests for Tier 2 Gemini Semantic Threat Evaluator."""
 
 import json
+import sys
+import types as py_types
 from unittest.mock import MagicMock, patch
 import pytest
 from zenith.core.context import SignedTaskContext
 from zenith.core.types import Decision, RiskLevel
 from zenith.policies.schema import Tier2Semantic
 from zenith.semantic.gemini import evaluate_semantic_intent
+
+# Ensure mock google.genai namespace exists in sys.modules if google-genai is not installed in the test environment
+if "google" not in sys.modules:
+    mock_google = py_types.ModuleType("google")
+    mock_genai = py_types.ModuleType("google.genai")
+    mock_genai_types = py_types.ModuleType("google.genai.types")
+    mock_genai_types.GenerateContentConfig = MagicMock()
+    mock_genai.Client = MagicMock()
+    mock_genai.types = mock_genai_types
+    mock_google.genai = mock_genai
+    sys.modules["google"] = mock_google
+    sys.modules["google.genai"] = mock_genai
+    sys.modules["google.genai.types"] = mock_genai_types
+elif "google.genai" not in sys.modules:
+    mock_genai = py_types.ModuleType("google.genai")
+    mock_genai_types = py_types.ModuleType("google.genai.types")
+    mock_genai_types.GenerateContentConfig = MagicMock()
+    mock_genai.Client = MagicMock()
+    mock_genai.types = mock_genai_types
+    sys.modules["google"].genai = mock_genai
+    sys.modules["google.genai"] = mock_genai
+    sys.modules["google.genai.types"] = mock_genai_types
+
 
 
 @pytest.fixture

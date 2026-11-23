@@ -18,6 +18,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+semantic = [
+    "google-genai>=0.1.0",
+]
 dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.23.0",
@@ -33,3 +36,7 @@ zenith-mcp = "zenith.proxy.mcp_stdio:run_cli"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+
