@@ -89,9 +89,12 @@ Run `zenith benchmark`, `zenith bench-fp`, and `zenith bench-latency` to reprodu
 - **Attack Regression Suite:** 20/20 known regression vectors mitigated.
 - **Evasion Corpus:** 9/12 adversarial bypass probes caught (3 known bypasses explicitly reported: secrets split across separate calls, ROT13, and reversed strings).
 - **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/160 (`0.00%`) with per-tool `shields.injection.fields` scoping.
-- **Latency (`zenith bench-latency`):**
-  - Audit OFF: ~135–190 µs mean, < 650 µs p99
-  - Audit ON: sub-millisecond median with cross-process locking and hash-chaining
+- **Latency (`zenith bench-latency`, 1000 iterations):**
+  - Audit OFF: p50 `50.3 µs`, p95 `65.4 µs`, p99 `92.7 µs`
+  - Audit ON: p50 `1326.4 µs`, p95 `2771.7 µs`, p99 `4211.6 µs`
+  - MCP Proxy Check: p50 `23.9 µs`, p95 `38.6 µs`, p99 `84.8 µs`
+  - Audit ON is slower because every decision acquires a cross-process file lock, computes a SHA-256 hash-chain/MAC entry, and flushes/fsyncs the JSONL record to disk.
+  - Measured on Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 151 Stepping 2, GenuineIntel / Python 3.12.2; reproduce with `zenith bench-latency`.
 
 ---
 
