@@ -1,10 +1,8 @@
 """Self-contained static HTML security & activity report generator for Zenith audit logs."""
 
 import json
-import os
 from collections import defaultdict
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
@@ -32,7 +30,6 @@ def generate_html_report(
     )
 
     total_events = len(filtered_events)
-    allow_count = sum(1 for e in filtered_events if e.get("decision") == "ALLOW")
     block_count = sum(1 for e in filtered_events if e.get("decision") == "BLOCK")
     approval_count = sum(1 for e in filtered_events if e.get("decision") == "REQUIRE_APPROVAL")
     block_rate = (block_count / total_events * 100) if total_events > 0 else 0.0
@@ -48,10 +45,10 @@ def generate_html_report(
     )
 
     # Bucket latencies
-    lat_under_50 = sum(1 for l in latencies if l < 50)
-    lat_50_100 = sum(1 for l in latencies if 50 <= l < 100)
-    lat_100_500 = sum(1 for l in latencies if 100 <= l < 500)
-    lat_over_500 = sum(1 for l in latencies if l >= 500)
+    lat_under_50 = sum(1 for lat in latencies if lat < 50)
+    lat_50_100 = sum(1 for lat in latencies if 50 <= lat < 100)
+    lat_100_500 = sum(1 for lat in latencies if 100 <= lat < 500)
+    lat_over_500 = sum(1 for lat in latencies if lat >= 500)
 
     # Group by category
     categories_stats: Dict[str, Dict[str, Any]] = defaultdict(
@@ -594,7 +591,7 @@ def generate_html_report(
           <td class="mono" style="font-weight: 600; color: var(--purple);">${astats["metric_sum"]:,.2f}</td>
           <td class="mono" style="color: var(--text-muted); font-size: 11px;">{", ".join([f"{t} ({c})" for t, c in list(astats["tools"].items())[:3]])}</td>
           <td>
-            {f'<span class="badge badge-flagged">FLAGGED</span>' if astats["block"] > 0 else (f'<span class="badge badge-gated">ATTENTION</span>' if astats["approval"] > 0 else '<span class="badge badge-secure">NORMAL</span>')}
+            {'<span class="badge badge-flagged">FLAGGED</span>' if astats["block"] > 0 else ('<span class="badge badge-gated">ATTENTION</span>' if astats["approval"] > 0 else '<span class="badge badge-secure">NORMAL</span>')}
           </td>
         </tr>''' for aid, astats in sorted(agents_stats.items(), key=lambda x: x[1]["total"], reverse=True)])}
       </tbody>

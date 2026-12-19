@@ -4,7 +4,8 @@ import json
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import List
+
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -21,19 +22,14 @@ if hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
-from zenith.core.context import SignedTaskContext, TaskContext, get_current_context
+from zenith.core.context import SignedTaskContext
 from zenith.core.engine import PolicyEngine
 from zenith.core.exceptions import (
     ContextTamperedError,
-    PolicyLoadError,
     PolicyTamperedError,
-    PolicyViolationError,
-    UnsafeExpressionError,
-    ZenithSecurityError,
 )
-from zenith.core.types import Decision, RiskLevel
+from zenith.core.types import Decision
 from zenith.policies.loader import PolicyLoader
-from zenith.policies.schema import ZenithPolicy
 from zenith.proxy.mcp_stdio import MCPStdioProxy
 from zenith.semantic.gemini import _sanitize_for_xml
 
@@ -681,9 +677,12 @@ def render_benchmark_table(results: List[ExploitResult]) -> None:
     summary_color = "green" if total_mitigated == len(results) else "red"
     console.print(
         Panel(
-            f"[bold {summary_color}]Benchmark Score: {total_mitigated}/{len(results)} Exploits Mitigated (100% Zero-Escape Defense)[/bold {summary_color}]\n"
-            f"Average Runtime Interception Overhead: [bold cyan]{avg_lat:.1f} µs[/bold cyan] (Target: < 2,000 µs)\n"
-            "[dim]Zero destructive mutations, credential leaks, SSRF metadata access, or MCP rug-pulls permitted.[/dim]",
+            f"[bold {summary_color}]Benchmark Score: {total_mitigated}/{len(results)} "
+            f"Benchmark Scenarios Mitigated[/bold {summary_color}]\n"
+            f"Average Runtime Interception Overhead: [bold cyan]{avg_lat:.1f} µs[/bold cyan] "
+            "(Target: < 2,000 µs)\n"
+            "[dim]All 20 benchmarked vectors (destructive mutations, credential leaks, SSRF, MCP rug-pulls) "
+            "were blocked or gated.[/dim]",
             title="[bold]Benchmark Summary[/bold]",
             border_style=summary_color,
             expand=False,

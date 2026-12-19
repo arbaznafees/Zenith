@@ -1,12 +1,11 @@
 """Unit tests for HMAC-signed TaskContext and tamper detection."""
 
 import pytest
+
 from zenith.core.context import (
     SignedTaskContext,
     TaskContext,
     get_current_context,
-    get_process_secret,
-    set_process_secret,
 )
 from zenith.core.exceptions import ContextMissingError, ContextTamperedError
 
@@ -45,7 +44,7 @@ def test_signed_task_context_tamper_detection():
 def test_task_context_manager_lifecycle():
     assert get_current_context(require_context=False) is None
 
-    with TaskContext(task_id="task_abc", goal="Analyze sales data") as ctx:
+    with TaskContext(task_id="task_abc", goal="Analyze sales data"):
         active = get_current_context()
         assert active is not None
         assert active.task_id == "task_abc"
@@ -66,7 +65,7 @@ def _run_coro(coro):
 def test_task_context_async_propagation():
     async def _async_task():
         assert get_current_context(require_context=False) is None
-        async with TaskContext(task_id="async_task_1", goal="Async crawl") as ctx:
+        async with TaskContext(task_id="async_task_1", goal="Async crawl"):
             active = get_current_context()
             assert active is not None
             assert active.task_id == "async_task_1"

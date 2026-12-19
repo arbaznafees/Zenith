@@ -3,7 +3,7 @@
 import threading
 import time
 from collections import defaultdict, deque
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
 
 from zenith.policies.schema import RateLimitConfig
 
@@ -25,7 +25,7 @@ class VelocityCircuitBreaker:
         config: RateLimitConfig,
     ) -> Optional[str]:
         """Verify frequency and cumulative spend against sliding windows.
-        
+
         Returns:
             None if action is permitted and recorded.
             Error message if circuit breaker tripped.

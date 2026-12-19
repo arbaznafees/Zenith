@@ -59,38 +59,39 @@ class PolicyEngine:
         )
         latency_us = (time.perf_counter() - t0) * 1_000_000
 
-        # Extract tool category and metric value if configured in policy
-        tool_policy = self.policy.tools.get(tool_name)
-        category = tool_policy.category if (tool_policy and tool_policy.category) else "general"
-        metric_value = None
-        if tool_policy and tool_policy.value_field and tool_policy.value_field in args:
-            raw_val = args[tool_policy.value_field]
-            if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
-                metric_value = float(raw_val)
+        if self.audit_logger.enabled:
+            # Extract tool category and metric value if configured in policy
+            tool_policy = self.policy.tools.get(tool_name)
+            category = tool_policy.category if (tool_policy and tool_policy.category) else "general"
+            metric_value = None
+            if tool_policy and tool_policy.value_field and tool_policy.value_field in args:
+                raw_val = args[tool_policy.value_field]
+                if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+                    metric_value = float(raw_val)
 
-        merged_meta = dict(result.metadata or {})
-        if extra_metadata:
-            merged_meta.update(extra_metadata)
+            merged_meta = dict(result.metadata or {})
+            if extra_metadata:
+                merged_meta.update(extra_metadata)
 
-        # Log audit entry
-        active_ctx = context or get_current_context(require_context=False)
-        self.audit_logger.log(
-            decision=result.decision,
-            tool_name=tool_name,
-            args=args,
-            reason=result.reason,
-            risk_level=result.risk_level,
-            latency_us=latency_us,
-            rule_id=result.rule_id,
-            task_id=active_ctx.task_id if active_ctx else None,
-            agent_id=active_ctx.agent_id if active_ctx else None,
-            user_id=active_ctx.user_id if active_ctx else None,
-            metadata=merged_meta,
-            category=category,
-            metric_value=metric_value,
-            policy_id=self.policy.policy_id,
-            policy_sha256=self.policy.policy_sha256,
-        )
+            # Log audit entry
+            active_ctx = context or get_current_context(require_context=False)
+            self.audit_logger.log(
+                decision=result.decision,
+                tool_name=tool_name,
+                args=args,
+                reason=result.reason,
+                risk_level=result.risk_level,
+                latency_us=latency_us,
+                rule_id=result.rule_id,
+                task_id=active_ctx.task_id if active_ctx else None,
+                agent_id=active_ctx.agent_id if active_ctx else None,
+                user_id=active_ctx.user_id if active_ctx else None,
+                metadata=merged_meta,
+                category=category,
+                metric_value=metric_value,
+                policy_id=self.policy.policy_id,
+                policy_sha256=self.policy.policy_sha256,
+            )
 
         return result
 

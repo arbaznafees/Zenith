@@ -102,7 +102,7 @@ _ACTIVE_CONTEXT: ContextVar[Optional[SignedTaskContext]] = ContextVar(
 
 def get_current_context(require_context: bool = True) -> Optional[SignedTaskContext]:
     """Retrieve and verify active TaskContext.
-    
+
     Raises:
         ContextMissingError: If require_context is True and no context is active.
         ContextTamperedError: If active context fails HMAC signature verification.
@@ -111,7 +111,8 @@ def get_current_context(require_context: bool = True) -> Optional[SignedTaskCont
     if ctx is None:
         if require_context:
             raise ContextMissingError(
-                "Execution rejected: No active TaskContext found. Wrap your agent execution in 'with TaskContext(...):'."
+                "Execution rejected: No active TaskContext found. "
+                "Wrap your agent execution in 'with TaskContext(...):'."
             )
         return None
 

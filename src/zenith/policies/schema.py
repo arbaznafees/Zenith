@@ -90,10 +90,10 @@ class ZenithPolicy(BaseModel):
     @property
     def policy_sha256(self) -> str:
         """Return SHA-256 hex digest of the canonical policy bytes or model dump."""
-        if self._policy_sha256 is not None:
-            return self._policy_sha256
-        canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        if self._policy_sha256 is None:
+            canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+            self._policy_sha256 = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        return self._policy_sha256
 
     def set_policy_sha256(self, digest: str) -> None:
         """Attach the SHA-256 digest of the exact verified policy bytes."""

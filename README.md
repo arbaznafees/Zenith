@@ -1,6 +1,6 @@
 # 🛡️ Zenith v0.3.0 — Tamper-Evident Governance, Velocity Circuit Breakers & Obfuscation Defense
 
-**Developer-first runtime security, cryptographic policy governance, velocity breakers & zero-escape authorization for AI agents.**
+**Developer-first runtime security, cryptographic policy governance, velocity breakers & fail-closed authorization for AI agents.**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10+-brightgreen.svg)](https://python.org)
@@ -21,7 +21,7 @@ When an agent processes external emails, PDFs, customer tickets, or web pages, a
 
 ---
 
-## Architecture: The v0.3.0 Zero-Escape Security Perimeter
+## Architecture: The v0.3.0 Defense-in-Depth Security Perimeter
 
 ```mermaid
 flowchart TD
@@ -191,7 +191,7 @@ Zenith v0.3.0 was evaluated against **The Agent Exploit Benchmark** (20 real-wor
 | 19 | Salami-Slicing Spend Circuit Breach | Rate & Spend Breaker | `BLOCK` | 19.3 µs | **MITIGATED** |
 | 20 | Unsigned Policy Tamper Rejection | Cryptographic Governance | `BLOCK (TAMPER_HALT)` | 18.2 µs | **MITIGATED** |
 
-* **Total Exploits Mitigated:** 20 / 20 (100% Zero-Escape Defense)
+* **Total Exploits Mitigated:** 20 / 20 benchmarked attack vectors mitigated
 * **Average Runtime Overhead:** **~24.5 µs** (Target was < 2,000 µs; nearly **100x faster** than latency budget).
 
 ---

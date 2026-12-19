@@ -1,10 +1,12 @@
 """Zenith Command Line Interface (zenith init, zenith test, zenith demo)."""
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
 from typing import Optional
+
 import typer
 from rich.console import Console
 from rich.panel import Panel
@@ -152,7 +154,7 @@ def test(
     duration_us = (time.perf_counter() - t0) * 1_000_000
 
     color = "green" if result.decision == Decision.ALLOW else ("yellow" if result.decision == Decision.REQUIRE_APPROVAL else "red")
-    
+
     table = Table(title="Zenith Policy Evaluation")
     table.add_column("Property", style="bold")
     table.add_column("Value")
@@ -174,6 +176,7 @@ def trace(
 ) -> None:
     """Run an agent or tool under observation and infer a hardened zenith.yaml security policy."""
     import subprocess
+
     from zenith.proxy.tracer import PolicyTracer
 
     tracer = PolicyTracer(policy_id="inferred-agent-policy")
@@ -206,7 +209,6 @@ def trace(
 @app.command()
 def demo() -> None:
     """Run an interactive live demonstration of Zenith blocking an indirect prompt injection attack."""
-    from rich import box
 
     console.print(
         Panel(
@@ -278,6 +280,7 @@ def report(
 ) -> None:
     """Generate a sleek, dark-mode, zero-dependency static HTML security dashboard."""
     import webbrowser
+
     from zenith.cli.report import generate_html_report
 
     events = []
@@ -355,6 +358,7 @@ def sign(
 ) -> None:
     """Cryptographically sign a zenith.yaml policy using Ed25519 or HMAC-SHA256."""
     import os
+
     from zenith.policies.loader import sign_policy
 
     priv_path = private_key or os.environ.get("ZENITH_PRIVATE_KEY")
@@ -396,6 +400,7 @@ def verify(
 ) -> None:
     """Verify the cryptographic Ed25519 or HMAC-SHA256 signature of a zenith.yaml policy."""
     import os
+
     from zenith.policies.loader import verify_policy_signature
 
     pub_path = public_key or os.environ.get("ZENITH_PUBLIC_KEY")
@@ -437,6 +442,7 @@ def audit_verify(
 ) -> None:
     """Verify the cryptographic hash-chain, MACs, and checkpoint of a Zenith audit ledger."""
     import os
+
     from zenith.core.audit import verify_audit_log
 
     audit_key = key if key is not None else os.environ.get(key_env)
