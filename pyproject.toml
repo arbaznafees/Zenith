@@ -47,7 +47,7 @@ all = [
 ]
 
 [project.scripts]
-zenith = "zenith.cli.main:app"
+zenith = "zenith.cli.main:main"
 zenith-mcp = "zenith.proxy.mcp_stdio:run_cli"
 
 [tool.setuptools.packages.find]

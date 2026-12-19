@@ -629,5 +629,10 @@ def bench_latency(
     run_latency_benchmark(iterations=iterations)
 
 
+def main() -> None:
+    """Console script entry point with explicit prog_name."""
+    app(prog_name="zenith")
+
+
 if __name__ == "__main__":
-    app()
+    main()
