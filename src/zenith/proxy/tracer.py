@@ -46,13 +46,11 @@ class PolicyTracer:
             if "query" in param_values or "sql" in tool_name.lower():
                 rules.append(
                     Tier1Rule(
-                        id=f"forbid-destructive-{tool_name}",
-                        condition=(
-                            "'drop ' in args.query.lower() or 'truncate ' in args.query.lower() "
-                            "or 'alter ' in args.query.lower()"
-                        ),
-                        action=Decision.BLOCK,
-                        message=f"Destructive SQL operations forbidden on tool '{tool_name}'.",
+                        id=f"allow-readonly-select-{tool_name}",
+                        condition="sql_is_single_select(args.query)",
+                        action=Decision.ALLOW,
+                        on_violation=Decision.BLOCK,
+                        message=f"Only single read-only SELECT queries are permitted on '{tool_name}'.",
                     )
                 )
 
@@ -89,11 +87,11 @@ class PolicyTracer:
                             domains.add(domain)
 
                     if domains:
-                        domain_list_str = str(sorted(list(domains)))
+                        domain_list_str = str(sorted([d.lstrip("@") for d in domains]))
                         rules.append(
                             Tier1Rule(
                                 id=f"whitelist-{param}-domains",
-                                condition=f"any(domain in args.{param} for domain in {domain_list_str})",
+                                condition=f"email_domains_all_in(args.{param}, {domain_list_str})",
                                 action=Decision.ALLOW,
                                 on_violation=Decision.BLOCK,
                                 message=f"Recipient in '{param}' must belong to observed authorized domains.",

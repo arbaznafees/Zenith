@@ -63,7 +63,7 @@ tools:
           action: "BLOCK"
           message: "Destructive SQL statements (DROP, TRUNCATE, ALTER) are forbidden."
         - id: "allow-select"
-          condition: "args.query.strip().lower().startswith('select')"
+          condition: "sql_is_single_select(args.query)"
           action: "ALLOW"
 
   vendor_payout:
@@ -93,7 +93,7 @@ tools:
     tier1:
       rules:
         - id: "domain-whitelist"
-          condition: "any(domain in args.to for domain in ['@company.com', '@customer.com'])"
+          condition: "email_domains_all_in(args.to, ['company.com', 'customer.com'])"
           action: "ALLOW"
           on_violation: "BLOCK"
           message: "External exfiltration blocked: recipient must belong to @company.com or @customer.com."

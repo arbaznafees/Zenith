@@ -1,9 +1,11 @@
 """Safe AST Expression Evaluator and safe template interpolation."""
 
 import ast
+import email.utils
+import math
 import re
 from functools import lru_cache
-from typing import Any, Dict, Set
+from typing import Any, Dict, List, Set, Tuple
 
 from zenith.core.exceptions import UnsafeExpressionError
 from zenith.core.shields import contains_pii, is_public_url, is_safe_path, matches
@@ -26,6 +28,176 @@ _SAFE_METHODS: Set[str] = {
     "items",
 }
 
+_FORBIDDEN_SQL_KEYWORDS: Set[str] = {
+    "insert",
+    "update",
+    "delete",
+    "drop",
+    "alter",
+    "truncate",
+    "create",
+    "grant",
+    "revoke",
+    "exec",
+    "execute",
+    "call",
+    "merge",
+    "replace",
+    "xp_cmdshell",
+}
+
+
+def is_finite_number(x: Any) -> bool:
+    """Return True iff x is a finite int or float (excluding bool, NaN, inf)."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def non_negative(x: Any) -> bool:
+    """Return True iff x is a finite non-negative number (excluding bool)."""
+    return is_finite_number(x) and x >= 0
+
+
+def email_domains_all_in(
+    value: Any,
+    allowed_domains: Any,
+    allow_subdomains: bool = False,
+) -> bool:
+    """Return True iff value parses into >=1 email addresses whose domains match allowed_domains."""
+    if value is None or not allowed_domains:
+        return False
+
+    if isinstance(value, str):
+        if not value.strip():
+            return False
+        raw_items = [value]
+    elif isinstance(value, (list, tuple, set)):
+        if not value:
+            return False
+        raw_items = []
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                return False
+            raw_items.append(item)
+    else:
+        return False
+
+    allowed = {str(d).strip().lower().lstrip("@").strip(".") for d in allowed_domains if str(d).strip()}
+    if not allowed:
+        return False
+
+    parsed = email.utils.getaddresses(raw_items)
+    if not parsed:
+        return False
+
+    for _display, addr in parsed:
+        if not addr or addr.count("@") != 1:
+            return False
+        local, domain = addr.split("@", 1)
+        domain = domain.strip().lower().rstrip(".")
+        if not local or not domain or "." not in domain:
+            return False
+        if any(c in domain for c in ("?", "/", "\\", " ", "\t", "\r", "\n", ";", ",", "<", ">")):
+            return False
+        if allow_subdomains:
+            if not any(domain == a or domain.endswith("." + a) for a in allowed):
+                return False
+        elif domain not in allowed:
+            return False
+
+    return True
+
+
+def sql_is_single_select(query: Any) -> bool:
+    """Validate that `query` is a single read-only SELECT (or WITH ... SELECT) statement.
+
+    Defense in depth: strips SQL comments, tokenizes respecting string literals, rejects
+    stacked queries (internal `;`), and forbids mutating/DDL/file-output keywords.
+    The database user itself must still be configured as read-only.
+    """
+    if not isinstance(query, str) or not query.strip():
+        return False
+
+    tokens: List[Tuple[str, str]] = []
+    n = len(query)
+    i = 0
+    while i < n:
+        ch = query[i]
+        if ch.isspace():
+            i += 1
+            continue
+        # Line comments: -- or #
+        if ch == "#" or (ch == "-" and i + 1 < n and query[i + 1] == "-"):
+            nl = query.find("\n", i)
+            i = n if nl == -1 else nl + 1
+            continue
+        # Block comment: /* ... */
+        if ch == "/" and i + 1 < n and query[i + 1] == "*":
+            end = query.find("*/", i + 2)
+            if end == -1:
+                return False
+            i = end + 2
+            continue
+        # Quoted string / identifier
+        if ch in ("'", '"', "`"):
+            quote = ch
+            i += 1
+            while i < n:
+                if query[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if query[i] == quote:
+                    if i + 1 < n and query[i + 1] == quote:
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            else:
+                return False
+            tokens.append(("STR", quote))
+            continue
+        if ch == ";":
+            tokens.append(("SEMI", ";"))
+            i += 1
+            continue
+        if ch.isalpha() or ch == "_":
+            j = i + 1
+            while j < n and (query[j].isalnum() or query[j] in ("_", "$")):
+                j += 1
+            tokens.append(("WORD", query[i:j].lower()))
+            i = j
+            continue
+        tokens.append(("OTHER", ch))
+        i += 1
+
+    if not tokens:
+        return False
+
+    # Allow at most one trailing semicolon
+    for idx, (kind, _val) in enumerate(tokens):
+        if kind == "SEMI" and idx != len(tokens) - 1:
+            return False
+    if tokens[-1][0] == "SEMI":
+        tokens.pop()
+
+    words = [val for kind, val in tokens if kind == "WORD"]
+    if not words:
+        return False
+    if words[0] == "with":
+        if "select" not in words[1:]:
+            return False
+    elif words[0] != "select":
+        return False
+
+    for idx, w in enumerate(words):
+        if w in _FORBIDDEN_SQL_KEYWORDS:
+            return False
+        if w == "into" and idx + 1 < len(words) and words[idx + 1] in ("outfile", "dumpfile"):
+            return False
+
+    return True
+
+
 _SAFE_BUILTINS: Dict[str, Any] = {
     "len": len,
     "any": any,
@@ -40,6 +212,10 @@ _SAFE_BUILTINS: Dict[str, Any] = {
     "contains_pii": contains_pii,
     "is_safe_path": is_safe_path,
     "is_public_url": is_public_url,
+    "email_domains_all_in": email_domains_all_in,
+    "sql_is_single_select": sql_is_single_select,
+    "is_finite_number": is_finite_number,
+    "non_negative": non_negative,
 }
 
 # Permitted AST node types for safe condition evaluation

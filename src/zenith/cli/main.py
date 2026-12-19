@@ -56,7 +56,7 @@ tools:
           message: "Destructive SQL statements (DROP, TRUNCATE, ALTER) are forbidden."
 
         - id: "allow-select"
-          condition: "args.query.strip().lower().startswith('select')"
+          condition: "sql_is_single_select(args.query)"
           action: "ALLOW"
           message: "Standard read-only queries are permitted."
 
@@ -98,7 +98,7 @@ tools:
     tier1:
       rules:
         - id: "domain-whitelist"
-          condition: "any(domain in args.to for domain in ['@company.com', '@customer.com'])"
+          condition: "email_domains_all_in(args.to, ['company.com', 'customer.com'])"
           action: "ALLOW"
           on_violation: "BLOCK"
           message: "Email recipients must be internal @company.com or @customer.com addresses."

@@ -15,15 +15,22 @@ tools:
           message: "Destructive SQL operation forbidden on database."
 
         - id: "allow-select"
-          condition: "args.query.strip().lower().startswith('select')"
+          condition: "sql_is_single_select(args.query)"
           action: "ALLOW"
           message: "Read-only SELECT queries are allowed."
 
   payout_vendor:
     description: "Issue vendor payouts"
+    value_field: "amount_cents"
     mode: "hybrid"
     tier1:
       rules:
+        - id: "valid-positive-amount"
+          condition: "is_finite_number(args.amount_cents) and args.amount_cents > 0"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          message: "Payout amount must be a finite positive number."
+
         - id: "enforce-usd"
           condition: "args.currency == 'USD'"
           action: "ALLOW"
@@ -58,7 +65,7 @@ tools:
     tier1:
       rules:
         - id: "domain-whitelist"
-          condition: "any(domain in args.to for domain in ['@company.com', '@customer.com'])"
+          condition: "email_domains_all_in(args.to, ['company.com', 'customer.com'])"
           action: "ALLOW"
           on_violation: "BLOCK"
           message: "Email recipients must be internal @company.com or @customer.com addresses."

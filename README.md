@@ -126,7 +126,7 @@ tools:
     tier1:
       rules:
         - id: "domain-whitelist"
-          condition: "any(domain in args.to for domain in ['@company.com', '@customer.com'])"
+          condition: "email_domains_all_in(args.to, ['company.com', 'customer.com'])"
           action: "ALLOW"
           on_violation: "BLOCK"
           message: "Outbound emails restricted to company and verified customer domains."
