@@ -1,27 +1,26 @@
 """Zenith: Developer-first runtime security & task-bound authorization for AI agents."""
 
-from zenith.core.types import Decision, RiskLevel
+from zenith.core.audit import AuditLogger, verify_audit_log
+from zenith.core.context import TaskContext, get_current_context
 from zenith.core.exceptions import (
-    ZenithSecurityError,
-    PolicyViolationError,
-    ContextTamperedError,
     ContextMissingError,
+    ContextTamperedError,
     PolicyLoadError,
     PolicyTamperedError,
+    PolicyViolationError,
+    ZenithSecurityError,
 )
-from zenith.core.context import TaskContext, get_current_context
-from zenith.core.audit import AuditLogger, verify_audit_log
 from zenith.core.rate_limit import VelocityCircuitBreaker
+from zenith.core.shields import AutonomousThreatShield
+from zenith.core.taint import TaintDetector, clear_session_taint, is_session_tainted, mark_session_tainted
+from zenith.core.types import Decision, RiskLevel
+from zenith.policies.loader import PolicyLoader, sign_policy, verify_policy_signature
+from zenith.policies.schema import RateLimitConfig, ZenithPolicy
 from zenith.proxy.tracer import PolicyTracer
 from zenith.sdk.decorators import zenith_protect
 from zenith.sdk.langchain import protect_langchain_tools
-from zenith.policies.loader import PolicyLoader, sign_policy, verify_policy_signature
-from zenith.policies.schema import ZenithPolicy, RateLimitConfig
 
-from zenith.core.shields import AutonomousThreatShield
-from zenith.core.taint import TaintDetector, is_session_tainted, mark_session_tainted, clear_session_taint
-
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = [
     "Decision",
     "RiskLevel",

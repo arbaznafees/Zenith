@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zenith-ai"
-version = "0.3.0"
-description = "Developer-first runtime security & task-bound authorization for AI agents"
+version = "0.4.0"
+description = "Developer-first runtime security, privacy gateway & task-bound authorization for AI agents"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
-authors = [{ name = "Zenith Team" }]
+authors = [{ name = "Arbaz Nafees" }]
 dependencies = [
     "pydantic>=2.7.0",
     "pyyaml>=6.0.1",
@@ -66,6 +66,7 @@ select = ["E", "F", "I", "W"]
 [tool.ruff.lint.per-file-ignores]
 "tests/unit/test_review_p1.py" = ["E501", "E702", "E741"]
 "tests/unit/test_review_p2.py" = ["E501", "F401", "I001"]
+"tests/unit/test_review_p3.py" = ["E501", "I001"]
 "src/zenith/cli/report.py" = ["E501"]
 "src/zenith/cli/main.py" = ["E501"]
 "src/zenith/cli/benchmark.py" = ["E501"]

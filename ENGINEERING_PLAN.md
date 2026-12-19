@@ -7,7 +7,7 @@
 
 ## 1. Repository Layout & Package Structure
 
-Zenith is structured as a modern Python package using PEP 621 (`pyproject.toml`) and `hatchling` as the build backend. It enforces a strict separation between Tier 1 deterministic runtime logic (zero external network I/O, microsecond-level latency) and Tier 2 semantic integrations (external LLM APIs).
+Zenith is structured as a modern Python package using PEP 621 (`pyproject.toml`) and `setuptools` as the build backend. It enforces a strict separation between Tier 1 deterministic runtime logic (zero external network I/O, microsecond-level latency) and Tier 2 semantic integrations (external LLM APIs).
 
 ### Directory Tree
 
@@ -63,8 +63,8 @@ cyberproj/
 
 ```toml
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "zenith-ai"

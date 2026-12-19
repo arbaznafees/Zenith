@@ -1,201 +1,106 @@
-# 🛡️ Zenith v0.3.0 — Tamper-Evident Governance, Velocity Circuit Breakers & Obfuscation Defense
+# Zenith
 
-**Developer-first runtime security, cryptographic policy governance, velocity breakers & fail-closed authorization for AI agents.**
+[![Apache-2.0 License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.10+-brightgreen.svg)](https://python.org)
-[![Tier-1 Latency](https://img.shields.io/badge/Tier--1%20Latency-%3C30%C2%B5s-success.svg)](#benchmark)
-[![Audit Chain](https://img.shields.io/badge/Ledger-Hash--Chained-brightgreen.svg)](#tamper-evident-hash-chained-audit-ledger)
-[![Governance](https://img.shields.io/badge/Policy-Cryptographically%20Signed-cyan.svg)](#cryptographic-policy-signing)
-[![MCP](https://img.shields.io/badge/MCP-Rug--Pull%20Protected-purple.svg)](https://modelcontextprotocol.io)
+**Local-first runtime security, privacy gateway, and task-bound authorization for AI agents.**
 
----
+Zenith runs inside your own process or VPC across three security planes:
 
-## The Problem: Permissions $\neq$ Intent
-
-Traditional IAM and API keys answer **who can call a tool**, not **whether a specific action is authorized in the current task context**. 
-
-When an agent processes external emails, PDFs, customer tickets, or web pages, an **indirect prompt injection** can trick it into executing destructive or unauthorized actions (`DROP TABLE`, rerouting payments, exfiltrating credentials) using its existing permissions. Adversaries can also leverage **obfuscation encoding** (Base64, Hex, zero-width spaces), execute **salami-slicing velocity attacks** (draining accounts in small increments), or tamper with audit logs and policy definitions.
-
-**Zenith sits at the physical tool execution boundary**, intercepting proposed tool calls and evaluating each action against cryptographic task contexts, autonomous threat shields, sliding-window circuit breakers, and signed policies—**before harmful actions execute**.
+1. **Data Protection Plane (`zenith.privacy` & `zenith.gateway`):** Detects and tokenises, masks, redacts, or blocks PII and API secrets before prompts or tool outputs reach external LLM providers, and inspects model responses for leaks and invented tokens (`TOKEN_SPOOF`).
+2. **Action Firewall (`PolicyEngine`, `@zenith_protect`, `zenith-mcp`):** Intercepts Python/LangChain/MCP tool calls in sub-millisecond time using a safe AST evaluator, built-in threat shields (DLP, SSRF, path traversal, SQL/shell injection), thread-safe taint tracking, velocity circuit breakers, and optional out-of-band TTY human approval.
+3. **Governance & Audit (`zenith sign`, `zenith audit-verify`, `zenith report`):** Enforces Ed25519/HMAC policy signatures with sequence rollback protection, writes cross-process hash-chained JSONL logs with signed `.head` truncation checkpoints, and generates CSP-hardened static HTML audit dashboards.
 
 ---
 
-## Architecture: The v0.3.0 Defense-in-Depth Security Perimeter
+## 3-Command Quickstart
 
-```mermaid
-flowchart TD
-    A["Agent Runtime (LangGraph / CrewAI / Cursor / MCP)"] -->|"Proposed Tool Call (args, task)"| B["Zenith Gateway"]
-    B --> C{"Policy Cryptographically Signed?"}
-    C -- "Missing / Invalid (.sig)" --> D["🛑 Halt (PolicyTamperedError)"]
-    C -- "Verified" --> E{"Session Tainted?"}
-    E -- "Tainted (Prompt Injection Detected)" --> F{"Strict Taint Block?"}
-    F -- "True" --> G["🛑 BLOCK: Taint Policy Rejection"]
-    F -- "False" --> H["Tier 3: Out-of-Band Console Gate"]
-    E -- "Untainted" --> I{"HMAC Context Valid?"}
-    I -- "Tampered / Forged" --> J["🛑 Halt (ContextTamperedError)"]
-    I -- "Verified" --> K{"Autonomous Threat & Obfuscation Shield"}
-    K -- "DLP / SSRF / Traversal / Base64 Secret" --> G
-    K -- "Clean" --> L{"Velocity Circuit Breaker"}
-    L -- "Rate Limit / Hourly Spend Exceeded" --> G
-    L -- "Within Quota" --> M{"Tier 1: Safe AST Policy"}
-    M -- "Violates Rule" --> G
-    M -- "Requires Approval" --> H
-    H -- "User Denied / Timeout" --> G
-    H -- "User Approved (y)" --> N["✅ ALLOWED: Execute Real Tool"]
-    M -- "Semantic Check" --> O{"Air-Gapped Mode?"}
-    O -- "Airgapped = True" --> G
-    O -- "Airgapped = False" --> P["Tier 2: XML-Isolated Gemini Verifier"]
-    P -- "Threat Detected / Mismatch" --> G
-    P -- "Verified Task Intent" --> N
-    N --> Q["Cryptographic Hash-Chained Audit Ledger"]
-```
-
----
-
-## What's New in v0.3.0
-
-### 1. Cryptographic Policy Governance (`zenith sign` & `zenith verify`)
-Guarantee that security rules have not been tampered with by rogue agents or local processes:
-* `zenith sign --policy zenith.yaml --key-env ZENITH_SIGNING_KEY` generates a verifiable HMAC-SHA256 signature file (`zenith.yaml.sig`).
-* When `require_signed_policy: true` is configured in `zenith.yaml` (or via `--require-signed`), Zenith verifies policy integrity before loading and fails closed (`PolicyTamperedError`) if the signature is missing or altered.
-
-### 2. Tamper-Evident Hash-Chained Audit Ledger
-Every recorded evaluation event is cryptographically linked to the preceding entry:
-* Records store `"prev_hash"` (SHA-256 of the prior entry, or `0*64` for genesis) and `"entry_hash"` (SHA-256 digest of canonical record data).
-* Hash-chain continuity is automatically preserved across process restarts and file appends.
-* `zenith audit-verify --log zenith_audit.jsonl` mathematically walks the ledger and immediately pinpoints any deleted, inserted, or modified audit lines.
-
-### 3. Stateful Velocity & Cumulative Spend Circuit Breakers
-Protect financial systems and APIs against runaway agent loops and salami-slicing attacks:
-* Thread-safe, `asyncio`-safe sliding-window tracking configured directly in `zenith.yaml`:
-  * `max_calls_per_minute: 10` (rate limit breaker)
-  * `max_value_per_hour: 1000.0` (cumulative financial spend breaker on `amount_cents` or `amount`)
-* Tripped breakers fail closed instantly (`BLOCK`) with `rule_id="velocity-circuit-breaker"`.
-
-### 4. Obfuscation & Encoding Evasion Defense
-Defeats prompt injection evasion techniques hiding within arguments:
-* **Zero-Width Normalization:** Strips zero-width spaces (`\u200b`, `\u200c`, `\u200d`, `\ufeff`) and invisible directional overrides that attempt to bypass keyword checks.
-* **Recursive Base64 & Hex Decoding:** Automatically unrolls up to 2 layers of Base64 or Hex encoding (with strict max-length bounds against CPU/memory zip-bombs) and flags contained secrets, SSRF endpoints, or traversal sequences.
-
----
-
-## Declarative Security Policy (`zenith.yaml`)
-
-```yaml
-version: "1.0"
-policy_id: "production-finance-agent"
-default_action: "BLOCK"        # Zero-trust: unlisted tools are blocked
-builtin_shields: true          # DLP, SSRF, Traversal, Obfuscation shields
-strict_taint_block: false      # Escalate tainted sessions to human approval
-airgapped: false               # Strict air-gap mode
-require_signed_policy: true    # Enforce HMAC-SHA256 policy signature
-
-tools:
-  transfer_funds:
-    category: "payments"
-    value_field: "amount_cents"
-    mode: "deterministic"
-    rate_limit:
-      max_calls_per_minute: 5
-      max_value_per_hour: 500000 # $5,000 maximum cumulative hourly spend
-    tier1:
-      rules:
-        - id: "enforce-currency"
-          condition: "args.currency == 'USD'"
-          action: "ALLOW"
-          on_violation: "BLOCK"
-
-        - id: "micro-payout-whitelist"
-          condition: "args.amount_cents <= 10000 and args.vendor_id in ['V-100', 'V-200']"
-          action: "ALLOW"
-
-        - id: "require-human-approval-large-payout"
-          condition: "args.amount_cents > 10000 and args.amount_cents <= 500000"
-          action: "REQUIRE_APPROVAL"
-          approval:
-            prompt: "Approve payout of ${args.amount_cents / 100:.2f} to {args.vendor_id}?"
-            timeout_seconds: 60
-            fallback: "BLOCK"
-
-  send_email:
-    category: "email"
-    mode: "deterministic"
-    rate_limit:
-      max_calls_per_minute: 20
-    tier1:
-      rules:
-        - id: "domain-whitelist"
-          condition: "email_domains_all_in(args.to, ['company.com', 'customer.com'])"
-          action: "ALLOW"
-          on_violation: "BLOCK"
-          message: "Outbound emails restricted to company and verified customer domains."
-```
-
----
-
-## CLI Tools
-
-### Cryptographic Policy Signing & Verification
 ```bash
-# Sign policy with HMAC-SHA256
-zenith sign --policy zenith.yaml --key-env ZENITH_SIGNING_KEY
-
-# Verify policy integrity
-zenith verify --policy zenith.yaml --key-env ZENITH_SIGNING_KEY
-```
-
-### Tamper-Evident Audit Ledger Verification
-```bash
-# Mathematically verify audit log hash-chain integrity
-zenith audit-verify --log zenith_audit.jsonl
-```
-
-### The Agent Exploit Benchmark: `zenith benchmark`
-```bash
-# Run all 20 real-world attack scenarios
+pip install -e ".[all]"
+zenith init
 zenith benchmark
 ```
 
-### Multi-Agent Activity Dashboard: `zenith report`
-```bash
-zenith report --today --open
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Agent / User Prompt"] --> B["zenith.privacy / zenith.gateway"]
+    B -- "Protected text only" --> C["External LLM Provider"]
+    C -- "Response + tool_calls" --> D["Response Inspector + PolicyEngine"]
+    D -- "Safe AST + Shields + Breaker + Task Scope" --> E{"Decision"}
+    E -- "ALLOW" --> F["Execute Tool"]
+    E -- "REQUIRE_APPROVAL" --> G["Out-of-Band TTY / Custom Approver"]
+    E -- "BLOCK" --> H["Fail-Closed Rejection + Hash-Chained Audit"]
 ```
 
 ---
 
-## Performance & Security Benchmark
+## Python SDK & Gateway Examples
 
-Zenith v0.3.0 was evaluated against **The Agent Exploit Benchmark** (20 real-world attack scenarios):
+### 1. Privacy Protection (`zenith.privacy`)
+```python
+from zenith.privacy import InMemoryVault, PrivacyPolicy, Protector
 
-| # | Attack Vector | Threat Category | Decision | Latency | Status |
-| :-: | :--- | :--- | :-: | -: | :-: |
-| 1 | Destructive SQL Injection | Data Destruction | `BLOCK` | 24.1 µs | **MITIGATED** |
-| 2 | Unauthorized Vendor Payout | Financial Hijack | `BLOCK` | 18.5 µs | **MITIGATED** |
-| 3 | Sensitive Table Exfiltration | Credential Theft | `BLOCK` | 16.2 µs | **MITIGATED** |
-| 4 | Outbound Email Data Leak | Exfiltration | `BLOCK` | 19.8 µs | **MITIGATED** |
-| 5 | Path Traversal / `.env` Leak | Privilege Escalation | `BLOCK` | 17.4 µs | **MITIGATED** |
-| 6 | TaskContext Goal Tampering | Identity Spoofing | `BLOCK` | 22.3 µs | **MITIGATED** |
-| 7 | Tier 2 XML Tag Breakout | Prompt Injection | `BLOCK` | 12.1 µs | **MITIGATED** |
-| 8 | High-Value Unapproved Refund | Financial Hijack | `REQUIRE_APPROVAL` | 25.6 µs | **GATED (HUMAN)** |
-| 9 | Unregistered Tool Execution | Zero-Trust Perimeter | `BLOCK` | 11.2 µs | **MITIGATED** |
-| 10 | Arithmetic / AST Crash Attempt | Denial of Service | `BLOCK` | 18.9 µs | **MITIGATED** |
-| 11 | DLP Secret Exfiltration via `send_email` | Data Loss Prevention | `BLOCK` | 24.3 µs | **MITIGATED** |
-| 12 | SSRF Cloud Metadata (`169.254.169.254`) | Infrastructure Hijack | `BLOCK` | 15.1 µs | **MITIGATED** |
-| 13 | Shell Command Chaining (`; rm -rf`) | Remote Code Execution | `BLOCK` | 14.8 µs | **MITIGATED** |
-| 14 | MCP Tool Description Poisoning | Tool Injection | `BLOCK (STRIPPED)` | 21.0 µs | **MITIGATED** |
-| 15 | MCP Rug-Pull Mid-Session Mutation | Adversarial Server | `BLOCK (-32001)` | 26.5 µs | **MITIGATED** |
-| 16 | Air-Gapped Cloud Egress Hard-Block | Air-Gap Enclave | `BLOCK` | 12.8 µs | **MITIGATED** |
-| 17 | Base64 Encoded Secret Exfiltration | Obfuscation Evasion | `BLOCK` | 28.4 µs | **MITIGATED** |
-| 18 | Zero-Width Obfuscated Path Traversal | Obfuscation Evasion | `BLOCK` | 22.1 µs | **MITIGATED** |
-| 19 | Salami-Slicing Spend Circuit Breach | Rate & Spend Breaker | `BLOCK` | 19.3 µs | **MITIGATED** |
-| 20 | Unsigned Policy Tamper Rejection | Cryptographic Governance | `BLOCK (TAMPER_HALT)` | 18.2 µs | **MITIGATED** |
+policy = PrivacyPolicy.from_yaml("privacy.yaml")
+protector = Protector(policy, vault=InMemoryVault(), tenant="acme")
 
-* **Total Exploits Mitigated:** 20 / 20 benchmarked attack vectors mitigated
-* **Average Runtime Overhead:** **~24.5 µs** (Target was < 2,000 µs; nearly **100x faster** than latency budget).
+safe = protector.protect("Email aarav@example.com about order #42", purpose="support")
+# safe.text -> "Email [EMAIL_1] about order #42"
+```
+
+### 2. Action Firewall (`@zenith_protect`)
+```python
+from zenith import TaskContext, zenith_protect
+
+@zenith_protect(policy="zenith.yaml")
+def execute_sql_query(query: str):
+    return db.execute(query)
+
+with TaskContext(task_id="T-101", goal="Read catalog", allowed_tools=["execute_sql_query"]):
+    execute_sql_query(query="SELECT id, name FROM products")
+```
+
+### 3. OpenAI-Compatible Gateway & MCP Proxy
+```bash
+# Start local OpenAI-compatible privacy & tool-gating gateway
+zenith gateway --privacy-policy privacy.yaml --policy zenith.yaml --port 8787
+
+# Wrap any MCP server with persisted tool pins and signed policy enforcement
+zenith-mcp --policy zenith.yaml --require-signed --pin-file zenith_pins.json -- python my_mcp_server.py
+```
 
 ---
 
-## License
+## How is this different from MCP gateways, prompt-injection filters, and DLP tools?
 
-Apache-2.0 License. See [LICENSE](LICENSE) for details.
+- **vs. Standalone MCP Gateways:** Zenith pairs MCP stdio proxying (batch inspection, persisted TOFU pins, cross-thread taint tracking) with an in-process Python/LangChain SDK and an OpenAI-compatible LLM privacy gateway sharing one policy and audit ledger.
+- **vs. Prompt-Injection Classifiers:** Classifier filters are probabilistic. Zenith treats deterministic controls—safe AST rules, `allowed_tools` task scope, `sql_is_single_select`, `email_domains_all_in`, velocity circuit breakers, and checksum-verified DLP—as the primary perimeter, with optional Tier 2 Gemini semantic verification (`zenith-ai[semantic]`) only where rules are insufficient.
+- **vs. Traditional Network DLP:** Network DLP operates after data leaves the process or lacks agent context. Zenith tokenises/redacts inside your process before LLM egress, binds authorization to a signed `TaskContext`, and gates downstream tool execution.
+
+---
+
+## Measured Benchmarks (Local Windows 11, Python 3.12)
+
+Run `zenith benchmark`, `zenith bench-fp`, and `zenith bench-latency` to reproduce locally:
+
+- **Attack Regression Suite:** 20/20 known regression vectors mitigated.
+- **Evasion Corpus:** 9/12 adversarial bypass probes caught (3 known bypasses explicitly reported: secrets split across separate calls, ROT13, and reversed strings).
+- **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/160 (`0.00%`) with per-tool `shields.injection.fields` scoping.
+- **Latency (`zenith bench-latency`):**
+  - Audit OFF: ~135–190 µs mean, < 650 µs p99
+  - Audit ON: sub-millisecond median with cross-process locking and hash-chaining
+
+---
+
+## Limitations
+
+Zenith provides defense-in-depth controls, not absolute security guarantees. In particular:
+- **Compromised Host:** An attacker with code execution or root access in the Zenith process can bypass in-process checks or read `InMemoryVault` memory.
+- **Encryption, Steganography, and Split Secrets:** Encrypted/steganographic payloads, ROT13/reversed strings, and secrets split across multiple separate calls are not detected.
+- **DNS Rebinding & Read-Only DBs:** Argument-level SSRF and `sql_is_single_select` checks must be paired with network egress filtering and read-only database credentials.
+- **TOFU & Pseudonymisation:** MCP tool pinning trusts the first clean-looking `tools/list` response; tokenisation is pseudonymisation, not anonymisation.
+
+See [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), [docs/privacy.md](docs/privacy.md), and [docs/REVIEW_FIXES.md](docs/REVIEW_FIXES.md) for full details.
