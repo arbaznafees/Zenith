@@ -281,13 +281,14 @@ class PolicyEngine:
                 )
                 interpolated_prompt = safe_interpolate(prompt_tmpl, scope)
                 fallback = rule.approval.fallback if rule.approval else Decision.BLOCK
+                timeout_s = rule.approval.timeout_seconds if rule.approval else 60
                 return EvaluationResult(
                     decision=Decision.REQUIRE_APPROVAL,
                     rule_id=rule.id,
                     reason=rule.message or f"Rule '{rule.id}' triggered human approval.",
                     prompt_message=interpolated_prompt,
                     risk_level=rule.risk_level,
-                    metadata={"fallback": fallback.value},
+                    metadata={"fallback": fallback.value, "timeout_seconds": timeout_s},
                 )
 
             if rule.action == Decision.ALLOW:

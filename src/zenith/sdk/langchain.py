@@ -8,7 +8,7 @@ from zenith.core.exceptions import PolicyViolationError
 from zenith.core.types import Decision
 from zenith.policies.loader import PolicyLoader
 from zenith.policies.schema import ZenithPolicy
-from zenith.proxy.tty_prompt import prompt_user_approval
+from zenith.proxy.tty_prompt import resolve_approval
 
 
 def _extract_args_dict(tool_input: Any) -> Dict[str, Any]:
@@ -16,9 +16,9 @@ def _extract_args_dict(tool_input: Any) -> Dict[str, Any]:
     if isinstance(tool_input, dict):
         return dict(tool_input)
     if hasattr(tool_input, "model_dump"):
-        return tool_input.model_dump()
+        return dict(tool_input.model_dump())
     if hasattr(tool_input, "dict"):
-        return tool_input.dict()
+        return dict(tool_input.dict())
     if isinstance(tool_input, (str, int, float, bool)):
         return {"input": tool_input}
     return {"raw_input": tool_input}
@@ -69,7 +69,25 @@ class ZenithLangChainToolWrapper:
 
         if result.decision == Decision.REQUIRE_APPROVAL:
             prompt_msg = result.prompt_message or f"Approve tool '{self.name}' execution?"
-            approved = prompt_user_approval(prompt_msg)
+            timeout_s = int(result.metadata.get("timeout_seconds", 60))
+            fallback = Decision(result.metadata.get("fallback", Decision.BLOCK.value))
+            approved, outcome, app_latency = resolve_approval(
+                prompt_msg,
+                timeout_seconds=timeout_s,
+                fallback=fallback,
+                tool_name=self.name,
+                rule_id=result.rule_id,
+                args=args_dict,
+            )
+            self._engine.audit_logger.log_approval_outcome(
+                tool_name=self.name,
+                outcome=outcome,
+                decision=Decision.ALLOW if approved else Decision.BLOCK,
+                latency_us=app_latency,
+                rule_id=result.rule_id,
+                policy_id=self._engine.policy.policy_id,
+                policy_sha256=self._engine.policy.policy_sha256,
+            )
             if not approved:
                 err_msg = f"Zenith Security Violation: Action '{self.name}' was rejected by human operator."
                 if self._return_error_to_agent:
@@ -85,7 +103,9 @@ class ZenithLangChainToolWrapper:
             return block_msg
 
         if hasattr(self._tool, "invoke"):
-            return self._tool.invoke(input, config=config, **kwargs) if config is not None else self._tool.invoke(input, **kwargs)
+            if config is not None:
+                return self._tool.invoke(input, config=config, **kwargs)
+            return self._tool.invoke(input, **kwargs)
         if hasattr(self._tool, "run"):
             return self._tool.run(input, **kwargs)
         if callable(self._tool):
@@ -99,7 +119,9 @@ class ZenithLangChainToolWrapper:
             return block_msg
 
         if hasattr(self._tool, "ainvoke"):
-            return await self._tool.ainvoke(input, config=config, **kwargs) if config is not None else await self._tool.ainvoke(input, **kwargs)
+            if config is not None:
+                return await self._tool.ainvoke(input, config=config, **kwargs)
+            return await self._tool.ainvoke(input, **kwargs)
         if hasattr(self._tool, "arun"):
             return await self._tool.arun(input, **kwargs)
         if hasattr(self._tool, "invoke"):
@@ -125,7 +147,7 @@ def protect_langchain_tools(
     return_error_to_agent: bool = True,
 ) -> List[ZenithLangChainToolWrapper]:
     """Wrap a list of LangChain tools with Zenith runtime security policies.
-    
+
     Args:
         tools: Sequence of LangChain BaseTool, StructuredTool, or callable tools.
         policy: Path to zenith.yaml or loaded ZenithPolicy instance.

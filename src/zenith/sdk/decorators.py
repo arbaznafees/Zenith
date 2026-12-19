@@ -12,7 +12,7 @@ from zenith.core.taint import mark_session_tainted
 from zenith.core.types import Decision
 from zenith.policies.loader import PolicyLoader
 from zenith.policies.schema import ZenithPolicy
-from zenith.proxy.tty_prompt import prompt_user_approval
+from zenith.proxy.tty_prompt import resolve_approval
 
 
 def zenith_protect(
@@ -59,7 +59,25 @@ def zenith_protect(
 
             if res.decision == Decision.REQUIRE_APPROVAL:
                 prompt_msg = res.prompt_message or f"Approve execution of tool '{target_name}'?"
-                approved = prompt_user_approval(prompt_msg)
+                timeout_s = int(res.metadata.get("timeout_seconds", 60))
+                fallback = Decision(res.metadata.get("fallback", Decision.BLOCK.value))
+                approved, outcome, app_latency = resolve_approval(
+                    prompt_msg,
+                    timeout_seconds=timeout_s,
+                    fallback=fallback,
+                    tool_name=target_name,
+                    rule_id=res.rule_id,
+                    args=call_args,
+                )
+                engine.audit_logger.log_approval_outcome(
+                    tool_name=target_name,
+                    outcome=outcome,
+                    decision=Decision.ALLOW if approved else Decision.BLOCK,
+                    latency_us=app_latency,
+                    rule_id=res.rule_id,
+                    policy_id=engine.policy.policy_id,
+                    policy_sha256=engine.policy.policy_sha256,
+                )
                 if not approved:
                     raise PolicyViolationError(
                         f"Zenith Security Violation: Action '{target_name}' rejected by human operator.",

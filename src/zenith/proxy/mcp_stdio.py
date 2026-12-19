@@ -19,7 +19,6 @@ import os
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set
 
@@ -28,7 +27,7 @@ from zenith.core.taint import TaintState
 from zenith.core.types import Decision, RiskLevel
 from zenith.policies.loader import PolicyLoader
 from zenith.policies.schema import ZenithPolicy
-from zenith.proxy.tty_prompt import prompt_user_approval
+from zenith.proxy.tty_prompt import resolve_approval
 
 
 def compute_tool_fingerprint(tool: Dict[str, Any]) -> str:
@@ -180,10 +179,16 @@ class MCPStdioProxy:
 
         if result.decision == Decision.REQUIRE_APPROVAL:
             prompt_msg = result.prompt_message or f"Approve MCP tool '{tool_name}' execution?"
-            t0 = time.perf_counter()
-            approved = prompt_user_approval(prompt_msg)
-            approval_latency = (time.perf_counter() - t0) * 1_000_000
-            outcome = "approved" if approved else "rejected"
+            timeout_s = int(result.metadata.get("timeout_seconds", 60))
+            fallback = Decision(result.metadata.get("fallback", Decision.BLOCK.value))
+            approved, outcome, approval_latency = resolve_approval(
+                prompt_msg,
+                timeout_seconds=timeout_s,
+                fallback=fallback,
+                tool_name=tool_name,
+                rule_id=result.rule_id,
+                args=tool_args,
+            )
             self.engine.audit_logger.log_approval_outcome(
                 tool_name=tool_name,
                 outcome=outcome,

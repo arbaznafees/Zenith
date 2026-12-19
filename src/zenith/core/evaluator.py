@@ -297,11 +297,11 @@ class SafeASTEvaluator:
     @staticmethod
     def evaluate(expression: str, scope: Dict[str, Any]) -> Any:
         """Evaluate a safe Python-subset expression in microsecond time.
-        
+
         Args:
             expression: The boolean condition or calculation string.
             scope: Environment dictionary (e.g. {'args': {...}, 'task': {...}}).
-            
+
         Returns:
             The evaluated result.
         """
@@ -312,14 +312,26 @@ class SafeASTEvaluator:
 # Regex pattern to match bracketed interpolation expressions like {args.amount} or {args.amount:.2f}
 _INTERPOLATION_PATTERN = re.compile(r"\{([^{}:]+)(?::([^{}]+))?\}")
 _SAFE_FORMAT_SPEC = re.compile(r"^[0-9]*\.?[0-9]*[fdeEgGnsxX%_d]?$")
+_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-9;?]*[a-zA-Z]|\][^\x07]*\x07|.)")
+_BIDI_ZW_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def sanitize_terminal_text(value: str) -> str:
+    """Strip ANSI/ESC sequences, control chars, CR/LF, bidi/zero-width chars; collapse to one line."""
+    cleaned = _ANSI_ESCAPE_RE.sub("", value)
+    cleaned = _BIDI_ZW_RE.sub("", cleaned)
+    cleaned = _CTRL_CHAR_RE.sub(" ", cleaned)
+    return " ".join(cleaned.split())
 
 
 def safe_interpolate(template: str, values: Dict[str, Any]) -> str:
     """Safely interpolate approval prompt templates without raw str.format() vulnerabilities.
-    
+
     Evaluates embedded expressions inside `{...}` using SafeASTEvaluator, supporting optional
     format specifiers (e.g. {args.amount:.2f}) while strictly preventing access to dunders,
-    functions, or arbitrary object attributes.
+    functions, or arbitrary object attributes. All interpolated values are sanitized against
+    terminal escape injection, control characters, and bidi/zero-width spoofing.
     """
     def replacer(match: re.Match[str]) -> str:
         expr = match.group(1).strip()
@@ -331,8 +343,8 @@ def safe_interpolate(template: str, values: Dict[str, Any]) -> str:
             if spec:
                 spec_clean = spec.strip()
                 if _SAFE_FORMAT_SPEC.match(spec_clean):
-                    return format(res, spec_clean)
-            return str(res)
+                    return sanitize_terminal_text(format(res, spec_clean))
+            return sanitize_terminal_text(str(res))
         except Exception:
             return match.group(0)
 
