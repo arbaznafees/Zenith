@@ -133,7 +133,9 @@ def test_gateway_protects_all_text_bearing_fields_and_drops_unknown_keys(tmp_pat
 )
 def test_gateway_blocks_aadhaar_in_all_protected_fields(tmp_path, mutator):
     called = []
-    client = TestClient(create_app(_make_protector(), _make_engine(tmp_path), upstream=lambda r: called.append(r) or _reply()))
+    client = TestClient(
+        create_app(_make_protector(), _make_engine(tmp_path), upstream=lambda r: called.append(r) or _reply())
+    )
     base: Dict[str, Any] = {
         "model": "m",
         "messages": [{"role": "user", "name": "alice", "content": "hi"}],
@@ -146,7 +148,12 @@ def test_gateway_blocks_aadhaar_in_all_protected_fields(tmp_path, mutator):
                 "function": {
                     "name": "t",
                     "description": "ok",
-                    "parameters": {"type": "object", "properties": {"x": {"type": "string", "default": "a", "enum": ["a"], "description": "d"}}},
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "x": {"type": "string", "default": "a", "enum": ["a"], "description": "d"}
+                        },
+                    },
                 },
             }
         ],
@@ -214,7 +221,8 @@ def test_gateway_auth_edge_cases_and_empty_api_keys_warning(tmp_path, caplog):
     assert client.post("/v1/chat/completions", json=body, headers={"Authorization": "Bearer"}).status_code == 401
     assert client.post("/v1/chat/completions", json=body, headers={"Authorization": "Bearer "}).status_code == 401
     assert client.post("/v1/chat/completions", json=body, headers={"Authorization": "Bearer x"}).status_code == 401
-    assert client.post("/v1/chat/completions", json=body, headers={"Authorization": "Bearer " + "x" * 100}).status_code == 401
+    r_long = client.post("/v1/chat/completions", json=body, headers={"Authorization": "Bearer " + "x" * 100})
+    assert r_long.status_code == 401
     assert (
         client.post("/v1/chat/completions", json=body, headers={"Authorization": "Bearer super-secret-key"}).status_code
         == 200
@@ -223,6 +231,7 @@ def test_gateway_auth_edge_cases_and_empty_api_keys_warning(tmp_path, caplog):
 
 def test_gateway_cli_defaults_to_localhost():
     import inspect
+
     from zenith.cli.main import gateway
 
     sig = inspect.signature(gateway)
@@ -254,7 +263,11 @@ def test_gateway_restores_tool_call_and_blocks_disallowed_domain_plus_tenant_pur
         return _reply(
             "See [EMAIL_99]",
             tool_calls=[
-                {"id": "c1", "type": "function", "function": {"name": "send_email", "arguments": json.dumps({"to": tok})}}
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": "send_email", "arguments": json.dumps({"to": tok})},
+                }
             ],
         )
 
@@ -277,7 +290,7 @@ def test_gateway_restores_tool_call_and_blocks_disallowed_domain_plus_tenant_pur
     assert other_tenant.restore(tok, actor="gw", purpose="default", allow=["EMAIL"]) == tok
 
 
-# ----------------------------------------------------------------- (e) EncryptedFileVault 16x50, wrong key, TTL purge, no plaintext
+# ----------------------------------------------------------------- (e) EncryptedFileVault 16x50, wrong key, TTL purge
 def _mp_worker(db_path: str, key: bytes, proc_idx: int, n: int, q: Any) -> None:
     v = EncryptedFileVault(path=db_path, key=key)
     res = []

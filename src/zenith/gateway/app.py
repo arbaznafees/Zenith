@@ -9,12 +9,15 @@ Security properties enforced:
 """
 
 import copy
+import hmac
 import inspect
 import json
+import logging
 import os
+import urllib.parse
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Union
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from zenith.core.engine import PolicyEngine
 from zenith.core.types import Decision
@@ -22,15 +25,53 @@ from zenith.privacy.protector import Protector, ProtectResult
 
 UpstreamCallable = Callable[[Dict[str, Any]], Union[Dict[str, Any], Awaitable[Dict[str, Any]]]]
 
+ALLOWED_UPSTREAM_KEYS: Tuple[str, ...] = (
+    "model",
+    "messages",
+    "temperature",
+    "top_p",
+    "max_tokens",
+    "max_completion_tokens",
+    "n",
+    "stop",
+    "seed",
+    "tools",
+    "tool_choice",
+    "response_format",
+    "presence_penalty",
+    "frequency_penalty",
+)
+
+
+SCALAR_NUMERIC_KEYS: Tuple[str, ...] = (
+    "temperature",
+    "top_p",
+    "max_tokens",
+    "max_completion_tokens",
+    "n",
+    "seed",
+    "presence_penalty",
+    "frequency_penalty",
+)
+
+logger = logging.getLogger("zenith.gateway")
+
 
 @dataclass
 class GatewayConfig:
-    """Configuration for the Zenith OpenAI-compatible gateway."""
+    """Configuration for the Zenith OpenAI-compatible gateway.
+
+    Note: When `api_keys` is empty, the gateway runs unauthenticated and should
+    only be bound to `127.0.0.1` (the `zenith gateway` CLI default).
+    """
 
     restore_entities: Sequence[str] = field(default_factory=list)
     restore_actor: Optional[str] = None
     restore_purpose: str = "default"
     task: Optional[str] = None
+    api_keys: Sequence[str] = field(default_factory=list)
+    max_body_bytes: int = 1_048_576
+    allow_insecure_image_urls: bool = False
 
 
 def _default_upstream_factory() -> UpstreamCallable:
@@ -70,8 +111,13 @@ def create_app(
         ) from e
 
     cfg = config or GatewayConfig()
+    if not cfg.api_keys:
+        logger.warning(
+            "Zenith gateway created with empty api_keys (unauthenticated). "
+            "Bind to 127.0.0.1 only or configure GatewayConfig(api_keys=[...])."
+        )
     upstream_fn: UpstreamCallable = upstream if upstream is not None else _default_upstream_factory()
-    app = FastAPI(title="Zenith Privacy & Action Gateway", version="0.4.0")
+    app = FastAPI(title="Zenith Privacy & Action Gateway", version="0.4.1")
 
     def _merge_findings(counts: Dict[str, int], res: ProtectResult, max_risk: List[Any]) -> None:
         for f in res.findings:
@@ -81,11 +127,38 @@ def create_app(
             max_risk[1] = res.risk.band
             max_risk[2] = list(res.risk.factors)
 
+    def _check_bearer_auth(auth_header: Optional[str]) -> bool:
+        if not cfg.api_keys:
+            return True
+        if not auth_header or not auth_header.lower().startswith("bearer "):
+            return False
+        token = auth_header[7:].strip().encode("utf-8")
+        matched = False
+        for expected in cfg.api_keys:
+            if hmac.compare_digest(token, expected.encode("utf-8")):
+                matched = True
+        return matched
+
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request) -> JSONResponse:
         request_id = uuid.uuid4().hex
+        if not _check_bearer_auth(request.headers.get("authorization")):
+            return JSONResponse(status_code=401, content={"error": {"message": "Unauthorized."}})
+
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > cfg.max_body_bytes:
+                    return JSONResponse(status_code=413, content={"error": {"message": "Request body too large."}})
+            except ValueError:
+                return JSONResponse(status_code=400, content={"error": {"message": "Invalid Content-Length header."}})
+
+        raw_body = await request.body()
+        if len(raw_body) > cfg.max_body_bytes:
+            return JSONResponse(status_code=413, content={"error": {"message": "Request body too large."}})
+
         try:
-            body = await request.json()
+            body = json.loads(raw_body.decode("utf-8"))
         except Exception:
             return JSONResponse(status_code=400, content={"error": {"message": "Invalid JSON body."}})
 
@@ -103,7 +176,18 @@ def create_app(
                 },
             )
 
-        sanitized_body = copy.deepcopy(body)
+        # Build upstream payload strictly from allow-listed keys; drop user and metadata.
+        sanitized_body: Dict[str, Any] = {
+            k: copy.deepcopy(body[k]) for k in ALLOWED_UPSTREAM_KEYS if k in body
+        }
+        for sk in SCALAR_NUMERIC_KEYS:
+            if sk in sanitized_body:
+                sval = sanitized_body[sk]
+                if sval is not None and not isinstance(sval, (int, float, bool)):
+                    return JSONResponse(
+                        status_code=400,
+                        content={"error": {"message": f"'{sk}' must be a number, boolean, or null."}},
+                    )
         messages = sanitized_body.get("messages")
         if not isinstance(messages, list):
             return JSONResponse(status_code=400, content={"error": {"message": "'messages' must be a list."}})
@@ -111,6 +195,17 @@ def create_app(
         finding_counts: Dict[str, int] = {}
         max_risk: List[Any] = [0, "LOW", []]
         blocked_entities: set[str] = set()
+
+        def _block_response() -> JSONResponse:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "error": {
+                        "message": "Request blocked by Zenith privacy policy.",
+                        "blocked_entities": sorted(blocked_entities),
+                    }
+                },
+            )
 
         def _protect_str(val: str, purpose: str) -> Optional[str]:
             res = protector.protect(val, task=cfg.task, purpose=purpose)
@@ -121,40 +216,75 @@ def create_app(
                 return None
             return res.text
 
+        def _protect_nested_strings(val: Any, purpose: str) -> Tuple[Any, bool]:
+            if isinstance(val, str):
+                protected = _protect_str(val, purpose)
+                return protected, (protected is None)
+            if isinstance(val, list):
+                out_list: List[Any] = []
+                for item in val:
+                    p_item, failed = _protect_nested_strings(item, purpose)
+                    if failed:
+                        return None, True
+                    out_list.append(p_item)
+                return out_list, False
+            if isinstance(val, dict):
+                out_dict: Dict[str, Any] = {}
+                for dk, dv in val.items():
+                    p_val, failed = _protect_nested_strings(dv, purpose)
+                    if failed:
+                        return None, True
+                    out_dict[dk] = p_val
+                return out_dict, False
+            return val, False
+
+        def _validate_image_url(url: str, purpose: str) -> bool:
+            scheme = urllib.parse.urlsplit(url).scheme.lower()
+            if not cfg.allow_insecure_image_urls and scheme != "https":
+                return False
+            res = protector.protect(url, task=cfg.task, purpose=purpose)
+            _merge_findings(finding_counts, res, max_risk)
+            if res.decision == "BLOCK" or res.findings:
+                for f in res.findings:
+                    blocked_entities.add(f.entity)
+                return False
+            return True
+
         # Protect every message before forwarding
         for msg in messages:
             if not isinstance(msg, dict):
                 continue
             purpose = "tool_result" if msg.get("role") == "tool" else cfg.restore_purpose
+            if isinstance(msg.get("name"), str):
+                protected_name = _protect_str(msg["name"], purpose)
+                if protected_name is None:
+                    return _block_response()
+                msg["name"] = protected_name
+
             content = msg.get("content")
             if isinstance(content, str):
                 protected = _protect_str(content, purpose)
                 if protected is None:
-                    return JSONResponse(
-                        status_code=403,
-                        content={
-                            "error": {
-                                "message": "Request blocked by Zenith privacy policy.",
-                                "blocked_entities": sorted(blocked_entities),
-                            }
-                        },
-                    )
+                    return _block_response()
                 msg["content"] = protected
             elif isinstance(content, list):
                 for part in content:
-                    if isinstance(part, dict) and isinstance(part.get("text"), str):
+                    if not isinstance(part, dict):
+                        continue
+                    if isinstance(part.get("text"), str):
                         protected = _protect_str(part["text"], purpose)
                         if protected is None:
-                            return JSONResponse(
-                                status_code=403,
-                                content={
-                                    "error": {
-                                        "message": "Request blocked by Zenith privacy policy.",
-                                        "blocked_entities": sorted(blocked_entities),
-                                    }
-                                },
-                            )
+                            return _block_response()
                         part["text"] = protected
+                    if part.get("type") == "image_url" or "image_url" in part:
+                        img_obj = part.get("image_url")
+                        img_url = (
+                            img_obj.get("url")
+                            if isinstance(img_obj, dict)
+                            else (img_obj if isinstance(img_obj, str) else None)
+                        )
+                        if isinstance(img_url, str) and not _validate_image_url(img_url, purpose):
+                            return _block_response()
 
             tool_calls_in = msg.get("tool_calls")
             if isinstance(tool_calls_in, list):
@@ -164,16 +294,34 @@ def create_app(
                         if isinstance(fn.get("arguments"), str):
                             protected_args = _protect_str(fn["arguments"], purpose)
                             if protected_args is None:
-                                return JSONResponse(
-                                    status_code=403,
-                                    content={
-                                        "error": {
-                                            "message": "Request blocked by Zenith privacy policy.",
-                                            "blocked_entities": sorted(blocked_entities),
-                                        }
-                                    },
-                                )
+                                return _block_response()
                             fn["arguments"] = protected_args
+
+        # Protect tool definitions (description and parameter schema strings)
+        req_tools = sanitized_body.get("tools")
+        if isinstance(req_tools, list):
+            for tool in req_tools:
+                if not isinstance(tool, dict) or not isinstance(tool.get("function"), dict):
+                    continue
+                fn = tool["function"]
+                if isinstance(fn.get("description"), str):
+                    protected_desc = _protect_str(fn["description"], cfg.restore_purpose)
+                    if protected_desc is None:
+                        return _block_response()
+                    fn["description"] = protected_desc
+                if "parameters" in fn:
+                    protected_params, failed = _protect_nested_strings(fn["parameters"], cfg.restore_purpose)
+                    if failed:
+                        return _block_response()
+                    fn["parameters"] = protected_params
+
+        # Protect stop, tool_choice, and response_format strings
+        for extra_field in ("stop", "tool_choice", "response_format"):
+            if extra_field in sanitized_body:
+                protected_extra, failed = _protect_nested_strings(sanitized_body[extra_field], cfg.restore_purpose)
+                if failed:
+                    return _block_response()
+                sanitized_body[extra_field] = protected_extra
 
         # Call upstream exactly once; never retry or leak request data on error
         try:
@@ -231,6 +379,20 @@ def create_app(
                 # Gate model-proposed tool calls via PolicyEngine
                 tc_list = c_msg.get("tool_calls")
                 if isinstance(tc_list, list):
+                    def _restore_arg_leaves(val: Any, actor_name: str) -> Any:
+                        if isinstance(val, str):
+                            return protector.restore(
+                                val,
+                                actor=actor_name,
+                                purpose=cfg.restore_purpose,
+                                allow=cfg.restore_entities,
+                            )
+                        if isinstance(val, dict):
+                            return {k: _restore_arg_leaves(v, actor_name) for k, v in val.items()}
+                        if isinstance(val, list):
+                            return [_restore_arg_leaves(v, actor_name) for v in val]
+                        return val
+
                     kept_calls: List[Dict[str, Any]] = []
                     for tc in tc_list:
                         if not isinstance(tc, dict) or not isinstance(tc.get("function"), dict):
@@ -250,9 +412,16 @@ def create_app(
                             blocked_tool_calls.append(tool_name)
                             continue
 
-                        eval_res = engine.evaluate(tool_name=tool_name, args=parsed_args)
+                        eval_args = parsed_args
+                        if cfg.restore_entities:
+                            actor_name = cfg.restore_actor or "gateway"
+                            eval_args = _restore_arg_leaves(parsed_args, actor_name)
+
+                        eval_res = engine.evaluate(tool_name=tool_name, args=eval_args)
                         if eval_res.decision == Decision.ALLOW:
-                            kept_calls.append(tc)  # Preserves original arguments byte-for-byte
+                            if cfg.restore_entities and eval_args != parsed_args:
+                                fn["arguments"] = json.dumps(eval_args)
+                            kept_calls.append(tc)
                         else:
                             if eval_res.decision == Decision.REQUIRE_APPROVAL:
                                 engine.finalize(eval_res, approved=False)
