@@ -126,6 +126,42 @@ def init(
 
 
 @app.command()
+def explain(
+    policy: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to zenith.yaml policy file"),
+    tool: str = typer.Option(..., "--tool", "-t", help="Tool name to simulate"),
+    args: str = typer.Option("{}", "--args", "-a", help="JSON dictionary of tool arguments"),
+    task_id: Optional[str] = typer.Option(None, "--task-id", help="Optional Task ID"),
+    task_goal: Optional[str] = typer.Option(None, "--task-goal", help="Optional Task Goal"),
+) -> None:
+    """Simulate policy evaluation and print the step-by-step decision trace."""
+    from zenith.core.context import SignedTaskContext
+
+    try:
+        parsed_args = json.loads(args)
+        if not isinstance(parsed_args, dict):
+            console.print("[red]Error: --args must be a JSON object.[/red]")
+            raise typer.Exit(1)
+    except json.JSONDecodeError as e:
+        console.print(f"[red]Invalid JSON in --args: {e}[/red]")
+        raise typer.Exit(1)
+
+    loaded_policy = PolicyLoader.load_from_file(policy, reload=True)
+    engine = PolicyEngine(loaded_policy)
+    ctx = SignedTaskContext.create(task_id=task_id or "explain", goal=task_goal or "") if (task_id or task_goal) else None
+    result = engine.evaluate(tool_name=tool, args=parsed_args, context=ctx)
+
+    color = "green" if result.decision == Decision.ALLOW else (
+        "yellow" if result.decision == Decision.REQUIRE_APPROVAL else "red"
+    )
+    console.print(f"Decision: [bold {color}]{result.decision.value}[/bold {color}]")
+    console.print(f"Rule ID:  {result.rule_id or '-'}")
+    console.print(f"Reason:   {result.reason}")
+    console.print("Trace:")
+    for step in result.trace:
+        console.print(f"  - {step}")
+
+
+@app.command()
 def test(
     policy_path: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to policy YAML file"),
     tool: str = typer.Option("execute_sql_query", "--tool", "-t", help="Tool name to simulate"),

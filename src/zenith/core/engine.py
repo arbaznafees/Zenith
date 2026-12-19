@@ -1,7 +1,8 @@
 """Core decision engine evaluating context, Tier 1, Tier 2, and Tier 3."""
 
+import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from zenith.core.audit import AuditLogger, keyed_fingerprint
 from zenith.core.context import SignedTaskContext, get_current_context
@@ -34,6 +35,8 @@ class PolicyEngine:
         )
         self.taint_detector = TaintDetector()
         self.circuit_breaker = VelocityCircuitBreaker()
+        self._task_call_counts: Dict[str, int] = {}
+        self._task_lock = threading.Lock()
 
     def evaluate(
         self,
@@ -123,6 +126,8 @@ class PolicyEngine:
         require_context: bool = False,
         taint_state: Optional[TaintState] = None,
     ) -> EvaluationResult:
+        trace: List[str] = []
+
         # 0. Session Taint Tracking Defense (consults both ContextVar and thread-safe TaintState)
         state_tainted = taint_state.is_tainted() if taint_state is not None else False
         if is_session_tainted() or state_tainted:
@@ -132,27 +137,59 @@ class PolicyEngine:
                 or "Indirect prompt injection detected in prior tool output"
             )
             if self.policy.strict_taint_block:
+                trace.append("taint: TAINTED -> BLOCK (strict_taint_block)")
                 return EvaluationResult(
                     decision=Decision.BLOCK,
                     rule_id="taint-tracking-defense",
                     reason=f"Session Tainted: {taint_reason}. Action blocked by strict taint policy.",
                     risk_level=RiskLevel.CRITICAL,
+                    trace=trace,
                 )
-            else:
+            trace.append("taint: TAINTED -> REQUIRE_APPROVAL")
+            return EvaluationResult(
+                decision=Decision.REQUIRE_APPROVAL,
+                rule_id="taint-tracking-defense",
+                reason=f"Session Tainted: {taint_reason}. Action escalated to human approval.",
+                prompt_message=f"Approve action '{tool_name}' for TAINTED session? ({taint_reason})",
+                risk_level=RiskLevel.HIGH,
+                trace=trace,
+            )
+        trace.append("taint: clean")
+
+        # 1. Validate Context integrity & task-scoped authorization
+        active_context = context or get_current_context(require_context=require_context)
+        if active_context is not None:
+            if not active_context.verify():
+                raise ContextTamperedError(
+                    f"Security Violation: Context signature mismatch for task '{active_context.task_id}'."
+                )
+            trace.append(f"context: verified (task={active_context.task_id})")
+
+            if active_context.allowed_tools is not None and tool_name not in active_context.allowed_tools:
+                trace.append(f"task-scope: BLOCK ('{tool_name}' not in allowed_tools)")
                 return EvaluationResult(
-                    decision=Decision.REQUIRE_APPROVAL,
-                    rule_id="taint-tracking-defense",
-                    reason=f"Session Tainted: {taint_reason}. Action escalated to human approval.",
-                    prompt_message=f"Approve action '{tool_name}' for TAINTED session? ({taint_reason})",
+                    decision=Decision.BLOCK,
+                    rule_id="task-scope-violation",
+                    reason=f"Tool '{tool_name}' is outside task's allowed_tools scope.",
                     risk_level=RiskLevel.HIGH,
+                    trace=trace,
                 )
 
-        # 1. Validate Context integrity
-        active_context = context or get_current_context(require_context=require_context)
-        if active_context is not None and not active_context.verify():
-            raise ContextTamperedError(
-                f"Security Violation: Context signature mismatch for task '{active_context.task_id}'."
-            )
+            if active_context.max_calls is not None:
+                with self._task_lock:
+                    used = self._task_call_counts.get(active_context.task_id, 0)
+                    if used >= active_context.max_calls:
+                        trace.append(f"task-max-calls: BLOCK ({used} >= {active_context.max_calls})")
+                        return EvaluationResult(
+                            decision=Decision.BLOCK,
+                            rule_id="task-max-calls-exceeded",
+                            reason=f"Task '{active_context.task_id}' exceeded max_calls ({active_context.max_calls}).",
+                            risk_level=RiskLevel.HIGH,
+                            trace=trace,
+                        )
+                    self._task_call_counts[active_context.task_id] = used + 1
+        else:
+            trace.append("context: none")
 
         tool_policy_opt: Optional[ToolPolicy] = self.policy.tools.get(tool_name)
 
@@ -170,16 +207,20 @@ class PolicyEngine:
                 }
                 if fp:
                     meta["matched_fingerprint"] = fp
+                trace.append(f"shields: BLOCK ({threat.category} at {threat.field_path or 'args'})")
                 return EvaluationResult(
                     decision=Decision.BLOCK,
                     rule_id="builtin-threat-shield",
                     reason=f"Autonomous Threat Shield violation ({threat.category}): {threat.description}",
                     risk_level=RiskLevel.CRITICAL,
                     metadata=meta,
+                    trace=trace,
                 )
+            trace.append("shields: passed")
 
         # 3. Tool policy lookup
         if tool_name not in self.policy.tools:
+            trace.append(f"policy: tool '{tool_name}' unlisted -> {self.policy.default_action.value}")
             return EvaluationResult(
                 decision=self.policy.default_action,
                 reason=(
@@ -187,15 +228,18 @@ class PolicyEngine:
                     "Default action applied."
                 ),
                 risk_level=RiskLevel.MEDIUM,
+                trace=trace,
             )
 
         tool_policy: ToolPolicy = self.policy.tools[tool_name]
+        trace.append(f"policy: tool '{tool_name}' matched (mode={tool_policy.mode})")
 
         # 3b. Validate value_field if configured (reject non-finite, negative, or boolean values)
         validated_metric: Optional[float] = None
         if tool_policy.value_field and tool_policy.value_field in args:
             raw_val = args[tool_policy.value_field]
             if not is_finite_number(raw_val) or float(raw_val) < 0:
+                trace.append(f"value_field '{tool_policy.value_field}': BLOCK (invalid)")
                 return EvaluationResult(
                     decision=Decision.BLOCK,
                     rule_id="invalid-value-field",
@@ -204,6 +248,7 @@ class PolicyEngine:
                         "must be a finite non-negative number."
                     ),
                     risk_level=RiskLevel.HIGH,
+                    trace=trace,
                 )
             validated_metric = float(raw_val)
 
@@ -218,14 +263,17 @@ class PolicyEngine:
                 user_id=active_context.user_id if active_context else None,
             )
             if breaker_err:
+                trace.append("breaker: BLOCK (velocity-circuit-breaker)")
                 return EvaluationResult(
                     decision=Decision.BLOCK,
                     rule_id="velocity-circuit-breaker",
                     reason=breaker_err,
                     risk_level=RiskLevel.HIGH,
+                    trace=trace,
                 )
+            trace.append("breaker: reserved")
 
-        res = self._evaluate_post_breaker(tool_name, tool_policy, args, active_context)
+        res = self._evaluate_post_breaker(tool_name, tool_policy, args, active_context, trace)
         res._reservation_id = reservation_id
         return res
 
@@ -235,6 +283,7 @@ class PolicyEngine:
         tool_policy: ToolPolicy,
         args: Dict[str, Any],
         active_context: Optional[SignedTaskContext],
+        trace: List[str],
     ) -> EvaluationResult:
         # Scope preparation for expression evaluation
         scope = {
@@ -252,12 +301,14 @@ class PolicyEngine:
                 if rule.action == Decision.ALLOW and rule.on_violation is None:
                     had_explicit_permission_rule = True
 
-                res = self._evaluate_tier1_rule(rule, scope, tool_name)
+                res = self._evaluate_tier1_rule(rule, scope, tool_name, trace)
                 if res is not None:
+                    res.trace = trace
                     return res
 
         # If the policy contained explicit permission rules and none matched, fail-closed to default_action
         if had_explicit_permission_rule:
+            trace.append(f"tier1: no permission rule matched -> {self.policy.default_action.value}")
             return EvaluationResult(
                 decision=self.policy.default_action,
                 reason=(
@@ -265,39 +316,53 @@ class PolicyEngine:
                     f"Default action '{self.policy.default_action.value}' applied."
                 ),
                 risk_level=RiskLevel.MEDIUM,
+                trace=trace,
             )
 
         # 4. Mode-based determination
         if tool_policy.mode == "approval_only":
             prompt = f"Approval required for tool '{tool_name}' execution."
+            trace.append("mode: approval_only -> REQUIRE_APPROVAL")
             return EvaluationResult(
                 decision=Decision.REQUIRE_APPROVAL,
                 reason="Tool configured for mandatory human approval.",
                 prompt_message=prompt,
                 risk_level=RiskLevel.HIGH,
+                trace=trace,
             )
 
         if tool_policy.mode in ("hybrid", "semantic_only") and tool_policy.tier2_semantic:
             if tool_policy.tier2_semantic.enabled:
                 if self.policy.airgapped:
+                    trace.append("tier2: BLOCK (airgapped)")
                     return EvaluationResult(
                         decision=Decision.BLOCK,
                         rule_id="airgapped-mode-defense",
                         reason="Air-gapped mode active: Outbound Tier 2 LLM network verification is forbidden.",
                         risk_level=RiskLevel.HIGH,
+                        trace=trace,
                     )
                 # Delegate to Tier 2 semantic analysis if enabled
-                return self._evaluate_tier2_semantic(tool_policy, args, active_context)
+                trace.append("tier2: invoking semantic verifier")
+                sem_res = self._evaluate_tier2_semantic(tool_policy, args, active_context)
+                sem_res.trace = trace
+                return sem_res
 
         # Default fallback if all checks passed
+        trace.append("fallback: ALLOW")
         return EvaluationResult(
             decision=Decision.ALLOW,
             reason="All deterministic policy checks passed.",
             risk_level=RiskLevel.LOW,
+            trace=trace,
         )
 
     def _evaluate_tier1_rule(
-        self, rule: Tier1Rule, scope: Dict[str, Any], tool_name: str
+        self,
+        rule: Tier1Rule,
+        scope: Dict[str, Any],
+        tool_name: str,
+        trace: Optional[List[str]] = None,
     ) -> Optional[EvaluationResult]:
         """Evaluate a single Tier 1 rule."""
         try:
@@ -306,6 +371,8 @@ class PolicyEngine:
             raise
         except Exception as e:
             # Any expression error (e.g. missing dict key) fails closed
+            if trace is not None:
+                trace.append(f"rule '{rule.id}': ERROR -> BLOCK")
             return EvaluationResult(
                 decision=Decision.BLOCK,
                 rule_id=rule.id,
@@ -314,6 +381,8 @@ class PolicyEngine:
             )
 
         if matched:
+            if trace is not None:
+                trace.append(f"rule '{rule.id}': matched=True -> {rule.action.value}")
             if rule.action == Decision.BLOCK:
                 msg = rule.message or f"Violated security rule '{rule.id}'."
                 return EvaluationResult(
@@ -355,6 +424,8 @@ class PolicyEngine:
 
         # Condition was NOT matched
         if rule.on_violation == Decision.BLOCK:
+            if trace is not None:
+                trace.append(f"rule '{rule.id}': matched=False -> BLOCK (on_violation)")
             msg = rule.message or f"Condition for rule '{rule.id}' not satisfied."
             return EvaluationResult(
                 decision=Decision.BLOCK,

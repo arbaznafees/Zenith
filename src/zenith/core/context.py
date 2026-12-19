@@ -8,7 +8,7 @@ import time
 import uuid
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional, Tuple
 
 from zenith.core.exceptions import ContextMissingError, ContextTamperedError
 
@@ -37,6 +37,8 @@ class SignedTaskContext:
     nonce: str
     timestamp: float
     signature: str
+    allowed_tools: Optional[Tuple[str, ...]] = None
+    max_calls: Optional[int] = None
 
     @classmethod
     def create(
@@ -46,12 +48,17 @@ class SignedTaskContext:
         agent_id: str = "default",
         user_id: Optional[str] = None,
         secret: Optional[bytes] = None,
+        allowed_tools: Optional[Iterable[str]] = None,
+        max_calls: Optional[int] = None,
     ) -> "SignedTaskContext":
         """Create a new signed task context with a fresh cryptographic signature."""
         active_secret = secret or _PROCESS_SECRET
         nonce = uuid.uuid4().hex
         ts = time.time()
-        canonical = cls._canonical_bytes(task_id, goal, agent_id, user_id, nonce, ts)
+        tools_tuple = tuple(allowed_tools) if allowed_tools is not None else None
+        canonical = cls._canonical_bytes(
+            task_id, goal, agent_id, user_id, nonce, ts, tools_tuple, max_calls
+        )
         sig = hmac.new(active_secret, canonical, hashlib.sha256).hexdigest()
         return cls(
             task_id=task_id,
@@ -61,6 +68,8 @@ class SignedTaskContext:
             nonce=nonce,
             timestamp=ts,
             signature=sig,
+            allowed_tools=tools_tuple,
+            max_calls=max_calls,
         )
 
     @staticmethod
@@ -71,14 +80,28 @@ class SignedTaskContext:
         user_id: Optional[str],
         nonce: str,
         timestamp: float,
+        allowed_tools: Optional[Tuple[str, ...]] = None,
+        max_calls: Optional[int] = None,
     ) -> bytes:
-        return f"{task_id}\0{goal}\0{agent_id}\0{user_id or ''}\0{nonce}\0{timestamp:.6f}".encode("utf-8")
+        tools_str = "<none>" if allowed_tools is None else ",".join(allowed_tools)
+        calls_str = "<none>" if max_calls is None else str(max_calls)
+        return (
+            f"{task_id}\0{goal}\0{agent_id}\0{user_id or ''}\0{nonce}\0"
+            f"{timestamp:.6f}\0{tools_str}\0{calls_str}"
+        ).encode("utf-8")
 
     def verify(self, secret: Optional[bytes] = None) -> bool:
         """Verify HMAC-SHA256 signature against the canonical fields."""
         active_secret = secret or _PROCESS_SECRET
         expected_bytes = self._canonical_bytes(
-            self.task_id, self.goal, self.agent_id, self.user_id, self.nonce, self.timestamp
+            self.task_id,
+            self.goal,
+            self.agent_id,
+            self.user_id,
+            self.nonce,
+            self.timestamp,
+            self.allowed_tools,
+            self.max_calls,
         )
         expected_sig = hmac.new(active_secret, expected_bytes, hashlib.sha256).hexdigest()
         return hmac.compare_digest(self.signature, expected_sig)
@@ -91,6 +114,8 @@ class SignedTaskContext:
             "agent_id": self.agent_id,
             "user_id": self.user_id,
             "timestamp": self.timestamp,
+            "allowed_tools": list(self.allowed_tools) if self.allowed_tools is not None else None,
+            "max_calls": self.max_calls,
         }
 
 
@@ -133,9 +158,16 @@ class TaskContext:
         goal: str,
         agent_id: str = "default",
         user_id: Optional[str] = None,
+        allowed_tools: Optional[Iterable[str]] = None,
+        max_calls: Optional[int] = None,
     ):
         self.signed_context = SignedTaskContext.create(
-            task_id=task_id, goal=goal, agent_id=agent_id, user_id=user_id
+            task_id=task_id,
+            goal=goal,
+            agent_id=agent_id,
+            user_id=user_id,
+            allowed_tools=allowed_tools,
+            max_calls=max_calls,
         )
         self._token: Optional[Token[Optional[SignedTaskContext]]] = None
 
