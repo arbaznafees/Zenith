@@ -2,7 +2,7 @@
 
 import os
 import tempfile
-import pytest
+
 from zenith.policies.loader import PolicyLoader
 from zenith.proxy.tracer import PolicyTracer
 
@@ -32,19 +32,19 @@ def test_tracer_records_and_synthesizes_rules():
     assert "send_email" in policy.tools
     assert "update_ticket_status" in policy.tools
 
-    # SQL tool must have destructive SQL block rule
+    # SQL tool must have safe single-SELECT rule
     sql_rules = policy.tools["execute_sql_query"].tier1.rules
-    assert any("drop " in r.condition for r in sql_rules)
+    assert any("sql_is_single_select" in r.condition for r in sql_rules)
 
     # transfer_funds must infer numeric upper bound: 400 * 1.25 = 500
     payout_rules = policy.tools["transfer_funds"].tier1.rules
     amount_rule = next(r for r in payout_rules if "amount" in r.id)
     assert "args.amount <= 500" in amount_rule.condition
 
-    # send_email must infer domain whitelist: ['@company.com']
+    # send_email must infer domain whitelist: ['company.com']
     email_rules = policy.tools["send_email"].tier1.rules
     domain_rule = next(r for r in email_rules if "domains" in r.id)
-    assert "@company.com" in domain_rule.condition
+    assert "company.com" in domain_rule.condition and "email_domains_all_in" in domain_rule.condition
 
     # update_ticket_status must infer categorical enum values
     status_rules = policy.tools["update_ticket_status"].tier1.rules
@@ -68,3 +68,14 @@ def test_tracer_write_yaml():
     finally:
         if os.path.exists(yaml_out):
             os.remove(yaml_out)
+
+
+def test_tracer_ignores_blocked_tainted_and_malicious_calls():
+    from zenith.core.types import Decision
+
+    tracer = PolicyTracer(policy_id="clean-learn")
+    assert tracer.record("send_email", {"to": "evil@attacker.io"}, decision=Decision.BLOCK) is False
+    assert tracer.record("send_email", {"to": "a@company.com"}, tainted=True) is False
+    assert tracer.record("send_email", {"body": "AKIAIOSFODNN7EXAMPLE"}) is False
+    assert tracer.record("send_email", {"to": "a@company.com"}) is True
+    assert len(tracer.observed_calls["send_email"]) == 1

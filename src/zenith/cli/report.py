@@ -1,6 +1,8 @@
 """Self-contained static HTML security & activity report generator for Zenith audit logs."""
 
+import html
 import json
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -118,12 +120,20 @@ def generate_html_report(
 
     date_filter_display = effective_filter_date or "All Recorded Activity"
 
+    def esc(val: Any) -> str:
+        return html.escape("" if val is None else str(val), quote=True)
+
+    def safe_badge_cls(val: Any) -> str:
+        raw = str(val or "allow").lower().replace("_", "-")
+        return re.sub(r"[^a-z0-9-]", "", raw) or "allow"
+
     html_content = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{title}</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+  <title>{esc(title)}</title>
   <style>
     :root {{
       --bg: #090D16;
@@ -493,12 +503,12 @@ def generate_html_report(
     <div class="controls-group">
       <select id="dateFilterSelect" class="date-select" onchange="filterByDate(this.value)">
         <option value="ALL" {"selected" if not effective_filter_date else ""}>All Dates ({len(events)} events)</option>
-        <option value="{today_iso}" {"selected" if effective_filter_date == today_iso else ""}>Today ({today_iso})</option>
-        {"".join([f'<option value="{d}" {"selected" if effective_filter_date == d and d != today_iso else ""}>{d}</option>' for d in all_dates if d != today_iso])}
+        <option value="{esc(today_iso)}" {"selected" if effective_filter_date == today_iso else ""}>Today ({esc(today_iso)})</option>
+        {"".join([f'<option value="{esc(d)}" {"selected" if effective_filter_date == d and d != today_iso else ""}>{esc(d)}</option>' for d in all_dates if d != today_iso])}
       </select>
       <div class="status-pill">
         <span class="dot"></span>
-        <span class="mono">ACTIVE · {date_filter_display}</span>
+        <span class="mono">ACTIVE · {esc(date_filter_display)}</span>
       </div>
     </div>
   </header>
@@ -542,7 +552,7 @@ def generate_html_report(
     <div class="category-card">
       <div>
         <div class="category-header">
-          <span class="category-name">{cat}</span>
+          <span class="category-name">{esc(cat)}</span>
           <span class="category-total">{stats["total"]} calls</span>
         </div>
         <div class="bar-track" style="margin-bottom: 8px;">
@@ -554,7 +564,7 @@ def generate_html_report(
           <span style="color: var(--yellow);">⚠ {stats["approval"]} gated</span>
         </div>
       </div>
-      {f'<div class="category-val-badge">Total Volume: {format_metric(cat, stats["metric_sum"])}</div>' if stats["metric_sum"] > 0 else ''}
+      {f'<div class="category-val-badge">Total Volume: {esc(format_metric(cat, stats["metric_sum"]))}</div>' if stats["metric_sum"] > 0 else ''}
     </div>''' for cat, stats in sorted(categories_stats.items(), key=lambda x: x[1]["total"], reverse=True)])}
   </section>
 
@@ -583,13 +593,13 @@ def generate_html_report(
       <tbody>
         {"".join([f'''
         <tr>
-          <td class="mono" style="font-weight: 700; color: var(--cyan);">{aid}</td>
+          <td class="mono" style="font-weight: 700; color: var(--cyan);">{esc(aid)}</td>
           <td class="mono" style="font-weight: 600;">{astats["total"]}</td>
           <td><span class="badge badge-allow">{astats["allow"]}</span></td>
           <td><span class="badge badge-block">{astats["block"]}</span></td>
           <td><span class="badge badge-approval">{astats["approval"]}</span></td>
           <td class="mono" style="font-weight: 600; color: var(--purple);">${astats["metric_sum"]:,.2f}</td>
-          <td class="mono" style="color: var(--text-muted); font-size: 11px;">{", ".join([f"{t} ({c})" for t, c in list(astats["tools"].items())[:3]])}</td>
+          <td class="mono" style="color: var(--text-muted); font-size: 11px;">{", ".join([f"{esc(t)} ({c})" for t, c in list(astats["tools"].items())[:3]])}</td>
           <td>
             {'<span class="badge badge-flagged">FLAGGED</span>' if astats["block"] > 0 else ('<span class="badge badge-gated">ATTENTION</span>' if astats["approval"] > 0 else '<span class="badge badge-secure">NORMAL</span>')}
           </td>
@@ -642,7 +652,7 @@ def generate_html_report(
       </div>
       {"".join([f'''
       <div class="bar-row">
-        <div class="bar-label" title="{tname}">{tname}</div>
+        <div class="bar-label" title="{esc(tname)}">{esc(tname)}</div>
         <div class="bar-track">
           <div class="bar-fill" style="width: {(sum(c.values()) / max(total_events, 1) * 100):.1f}%;"></div>
         </div>
@@ -674,21 +684,21 @@ def generate_html_report(
       </thead>
       <tbody>
         {"".join([f'''
-        <tr data-date="{e.get("timestamp", "")[:10]}">
-          <td class="mono" style="color: var(--text-muted);">{e.get("timestamp", "")[:19].replace("T", " ")}</td>
+        <tr data-date="{esc(str(e.get("timestamp", ""))[:10])}">
+          <td class="mono" style="color: var(--text-muted);">{esc(str(e.get("timestamp", ""))[:19].replace("T", " "))}</td>
           <td>
-            <span class="badge badge-{e.get("decision", "allow").lower().replace("_", "-")}">
-              {e.get("decision", "ALLOW")}
+            <span class="badge badge-{safe_badge_cls(e.get("decision", "allow"))}">
+              {esc(e.get("decision", "ALLOW"))}
             </span>
           </td>
-          <td class="mono" style="color: var(--cyan);">{e.get("agent_id") or "unassigned"}</td>
-          <td class="mono" style="font-weight: 600;">{e.get("tool_name", "")}</td>
-          <td class="mono" style="color: var(--text-muted);">{e.get("category") or "general"}</td>
+          <td class="mono" style="color: var(--cyan);">{esc(e.get("agent_id") or "unassigned")}</td>
+          <td class="mono" style="font-weight: 600;">{esc(e.get("tool_name", ""))}</td>
+          <td class="mono" style="color: var(--text-muted);">{esc(e.get("category") or "general")}</td>
           <td class="mono" style="color: var(--purple); font-weight: 600;">{f'${e.get("metric_value"):,.2f}' if e.get("metric_value") is not None else "-"}</td>
-          <td class="mono" style="color: var(--cyan);">{e.get("rule_id") or "default"}</td>
-          <td>{e.get("reason", "")}</td>
+          <td class="mono" style="color: var(--cyan);">{esc(e.get("rule_id") or "default")}</td>
+          <td>{esc(e.get("reason", ""))}</td>
           <td class="mono">{e.get("latency_us", 0):.1f} µs</td>
-          <td class="args-cell" title="{json.dumps(e.get("args", {}))}">{json.dumps(e.get("args", {}))}</td>
+          <td class="args-cell" title="{esc(json.dumps(e.get("args", {})))}">{esc(json.dumps(e.get("args", {})))}</td>
         </tr>''' for e in reversed(filtered_events[-100:])])}
       </tbody>
     </table>
