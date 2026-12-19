@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.1] - 2026-12-20
+### Security & Reliability
+- **Gateway Allow-list, Auth, Size & Schema Protection (`zenith.gateway`):**
+  - Built upstream payloads strictly from an allow-list of OpenAI chat-completion keys (dropping `user` and `metadata`).
+  - Added `GatewayConfig.api_keys` (`Authorization: Bearer` with `hmac.compare_digest`, HTTP 401) and `max_body_bytes` (default 1 MB, HTTP 413).
+  - Protected `messages[].name`, `tools[].function.description`, nested strings in `tools[].function.parameters`, and `image_url` parts (rejecting entities, non-`https`, and `data:` URLs unless `allow_insecure_image_urls=True`).
+  - Restored allowed tokens in model-proposed tool call string leaves before `PolicyEngine` evaluation and forwarded restored arguments only when `ALLOW`.
+- **Vault Concurrency & Key Separation (`EncryptedFileVault`):**
+  - Used `BEGIN IMMEDIATE`, a `counters(tenant, entity, n)` table, plain `INSERT` (no `INSERT OR REPLACE`), HKDF-derived separate HMAC and Fernet keys, and `purge_expired()` (also run on `put()`).
+- **Protect Ordering (`Protector.protect`):**
+  - Deferred all `vault.put` calls until after the entire text is cleared of `BLOCK` spans.
+- **Typing & Docs:**
+  - Guarded `msvcrt.getwche` with `sys.platform == "win32"` and a POSIX fallback in `tty_prompt.py`.
+  - Added a `Known limitations` section to `README.md` covering `rot13`, `reversed text`, `gzip`, and `deep nesting`.
+
+- **Tests & Hygiene:**
+  - Added `tests/unit/test_v041_hardening.py` and `tests/unit/test_v041_attack_verification.py` covering gateway schema allow-listing, size/auth limits, tool-call restoration, 16-process SQLite vault concurrency, protector block ordering, and version-agnostic test checks.
+  - Added `.hypothesis/` to `.gitignore`.
+
 ## [0.4.0] - 2026-12-20
 ### Added
 - `zenith.privacy` data protection plane: `Protector`, `PrivacyPolicy`, `InMemoryVault`, `EncryptedFileVault` (Fernet + HMAC-indexed SQLite), `BuiltinRegexDetector`, `CustomTermsDetector`, optional `PresidioDetector`, adaptive per-task disclosure, `TOKEN_SPOOF` response inspection, and heuristic `RiskReport`.

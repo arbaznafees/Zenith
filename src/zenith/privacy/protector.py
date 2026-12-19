@@ -182,7 +182,7 @@ class Protector:
         try:
             spans = self._detect_all(text)
             findings: List[Finding] = []
-            replacements: List[tuple[int, int, str]] = []
+            pending: List[tuple[int, int, str, PrivacyAction]] = []
             blocked = False
 
             for sp in spans:
@@ -200,9 +200,7 @@ class Protector:
                 if action == "block":
                     blocked = True
                 elif action != "allow":
-                    raw_val = text[sp.start : sp.end]
-                    repl = self._apply_action(sp.entity, action, raw_val, purpose)
-                    replacements.append((sp.start, sp.end, repl))
+                    pending.append((sp.start, sp.end, sp.entity, action))
 
             if blocked:
                 risk = _compute_risk(findings, decision="BLOCK", verification="passed")
@@ -214,6 +212,12 @@ class Protector:
                     verification="passed",
                     session_id=self.session_id,
                 )
+
+            replacements: List[tuple[int, int, str]] = []
+            for start, end, entity, action in pending:
+                raw_val = text[start:end]
+                repl = self._apply_action(entity, action, raw_val, purpose)
+                replacements.append((start, end, repl))
 
             # Apply right-to-left so offsets stay valid
             out = text

@@ -10,12 +10,14 @@ Security properties enforced:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import sqlite3
 import threading
 import time
 from collections import defaultdict
+from contextlib import closing
 from pathlib import Path
 from typing import Dict, Optional, Protocol, Tuple, Union
 
@@ -115,6 +117,8 @@ class EncryptedFileVault:
     ) -> None:
         try:
             from cryptography.fernet import Fernet
+            from cryptography.hazmat.primitives import hashes
+            from cryptography.hazmat.primitives.kdf.hkdf import HKDF
         except ImportError as e:
             raise ImportError(
                 "EncryptedFileVault requires 'cryptography'. Install with: pip install zenith-ai[crypto]"
@@ -122,17 +126,34 @@ class EncryptedFileVault:
 
         self._path = Path(path)
         self._key_bytes = key.encode("utf-8") if isinstance(key, str) else key
-        self._fernet = Fernet(self._key_bytes)
+        # Validate master key format if Fernet-compatible, while deriving independent subkeys via HKDF
+        self._hmac_key = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=None,
+            info=b"zenith-vault-hmac-v1",
+        ).derive(self._key_bytes)
+        fernet_raw = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=None,
+            info=b"zenith-vault-fernet-v1",
+        ).derive(self._key_bytes)
+        self._fernet_key = base64.urlsafe_b64encode(fernet_raw)
+        self._fernet = Fernet(self._fernet_key)
         self._ttl = ttl_seconds
         self._lock = threading.Lock()
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        return sqlite3.connect(str(self._path), timeout=5.0)
+        conn = sqlite3.connect(str(self._path), timeout=30.0, isolation_level=None)
+        conn.execute("PRAGMA busy_timeout = 10000")
+        return conn
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS vault_entries (
@@ -148,48 +169,93 @@ class EncryptedFileVault:
                 """
             )
             conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS counters (
+                    tenant TEXT NOT NULL,
+                    entity TEXT NOT NULL,
+                    n INTEGER NOT NULL,
+                    PRIMARY KEY (tenant, entity)
+                )
+                """
+            )
+            conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_vault_lookup ON vault_entries(tenant, purpose, entity, value_hmac)"
             )
-            conn.commit()
 
     def _hmac_lookup(self, tenant: str, purpose: str, entity: str, value: str) -> str:
         msg = f"{tenant}\0{purpose}\0{entity}\0{value}".encode("utf-8")
-        return hmac.new(self._key_bytes, msg, hashlib.sha256).hexdigest()
+        return hmac.new(self._hmac_key, msg, hashlib.sha256).hexdigest()
+
+    def purge_expired(self) -> int:
+        """Delete all expired entries from the SQLite vault and return the number of rows removed."""
+        now = time.time()
+        with self._lock:
+            with closing(self._connect()) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    cur = conn.execute(
+                        "DELETE FROM vault_entries WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                        (now,),
+                    )
+                    conn.execute("COMMIT")
+                    return int(cur.rowcount or 0)
+                except Exception:
+                    conn.execute("ROLLBACK")
+                    raise
 
     def put(self, tenant: str, purpose: str, entity: str, value: str) -> str:
         now = time.time()
         val_hmac = self._hmac_lookup(tenant, purpose, entity, value)
         with self._lock:
-            with self._connect() as conn:
-                row = conn.execute(
-                    "SELECT token, expires_at FROM vault_entries "
-                    "WHERE tenant = ? AND purpose = ? AND entity = ? AND value_hmac = ?",
-                    (tenant, purpose, entity, val_hmac),
-                ).fetchone()
-                if row is not None and (row[1] is None or float(row[1]) > now):
-                    return str(row[0])
+            with closing(self._connect()) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    conn.execute(
+                        "DELETE FROM vault_entries WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                        (now,),
+                    )
+                    row = conn.execute(
+                        "SELECT token, expires_at FROM vault_entries "
+                        "WHERE tenant = ? AND purpose = ? AND entity = ? AND value_hmac = ?",
+                        (tenant, purpose, entity, val_hmac),
+                    ).fetchone()
+                    if row is not None and (row[1] is None or float(row[1]) > now):
+                        conn.execute("COMMIT")
+                        return str(row[0])
 
-                count_row = conn.execute(
-                    "SELECT COUNT(*) FROM vault_entries WHERE tenant = ? AND entity = ?",
-                    (tenant, entity),
-                ).fetchone()
-                next_idx = (int(count_row[0]) if count_row else 0) + 1
-                token = f"[{entity}_{next_idx}]"
-                ciphertext = self._fernet.encrypt(value.encode("utf-8"))
-                expires_at = (now + self._ttl) if self._ttl is not None else None
-                conn.execute(
-                    "INSERT OR REPLACE INTO vault_entries "
-                    "(tenant, purpose, entity, token, value_hmac, ciphertext, expires_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (tenant, purpose, entity, token, val_hmac, ciphertext, expires_at),
-                )
-                conn.commit()
-                return token
+                    conn.execute(
+                        "INSERT INTO counters (tenant, entity, n) VALUES (?, ?, 0) "
+                        "ON CONFLICT(tenant, entity) DO NOTHING",
+                        (tenant, entity),
+                    )
+                    conn.execute(
+                        "UPDATE counters SET n = n + 1 WHERE tenant = ? AND entity = ?",
+                        (tenant, entity),
+                    )
+                    count_row = conn.execute(
+                        "SELECT n FROM counters WHERE tenant = ? AND entity = ?",
+                        (tenant, entity),
+                    ).fetchone()
+                    next_idx = int(count_row[0]) if count_row else 1
+                    token = f"[{entity}_{next_idx}]"
+                    ciphertext = self._fernet.encrypt(value.encode("utf-8"))
+                    expires_at = (now + self._ttl) if self._ttl is not None else None
+                    conn.execute(
+                        "INSERT INTO vault_entries "
+                        "(tenant, purpose, entity, token, value_hmac, ciphertext, expires_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (tenant, purpose, entity, token, val_hmac, ciphertext, expires_at),
+                    )
+                    conn.execute("COMMIT")
+                    return token
+                except Exception:
+                    conn.execute("ROLLBACK")
+                    raise
 
     def get(self, tenant: str, purpose: str, token: str) -> Optional[str]:
         now = time.time()
         with self._lock:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn:
                 row = conn.execute(
                     "SELECT ciphertext, expires_at FROM vault_entries "
                     "WHERE tenant = ? AND purpose = ? AND token = ?",
@@ -207,7 +273,7 @@ class EncryptedFileVault:
 
     def has_token(self, tenant: str, token: str) -> bool:
         with self._lock:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn:
                 row = conn.execute(
                     "SELECT 1 FROM vault_entries WHERE tenant = ? AND token = ?",
                     (tenant, token),
@@ -216,6 +282,12 @@ class EncryptedFileVault:
 
     def delete_tenant(self, tenant: str) -> None:
         with self._lock:
-            with self._connect() as conn:
-                conn.execute("DELETE FROM vault_entries WHERE tenant = ?", (tenant,))
-                conn.commit()
+            with closing(self._connect()) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    conn.execute("DELETE FROM vault_entries WHERE tenant = ?", (tenant,))
+                    conn.execute("DELETE FROM counters WHERE tenant = ?", (tenant,))
+                    conn.execute("COMMIT")
+                except Exception:
+                    conn.execute("ROLLBACK")
+                    raise

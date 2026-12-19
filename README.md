@@ -99,8 +99,15 @@ Run `zenith benchmark`, `zenith bench-fp`, and `zenith bench-latency` to reprodu
 
 Zenith provides defense-in-depth controls, not absolute security guarantees. In particular:
 - **Compromised Host:** An attacker with code execution or root access in the Zenith process can bypass in-process checks or read `InMemoryVault` memory.
-- **Encryption, Steganography, and Split Secrets:** Encrypted/steganographic payloads, ROT13/reversed strings, and secrets split across multiple separate calls are not detected.
+- **Encryption, Steganography, and Split Secrets:** Encrypted/steganographic payloads and secrets split across multiple separate calls are not detected.
 - **DNS Rebinding & Read-Only DBs:** Argument-level SSRF and `sql_is_single_select` checks must be paired with network egress filtering and read-only database credentials.
 - **TOFU & Pseudonymisation:** MCP tool pinning trusts the first clean-looking `tools/list` response; tokenisation is pseudonymisation, not anonymisation.
+
+### Known limitations
+The following adversarial evasion techniques are currently **undetected** by static argument/payload inspection:
+- `rot13` obfuscated secrets or instructions
+- `reversed text` payloads
+- `gzip`-compressed blobs
+- `deep nesting` beyond the configured shield recursion limit (which fails closed by blocking with an inspection-limit error rather than inspecting deeper levels)
 
 See [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), [docs/privacy.md](docs/privacy.md), and [docs/REVIEW_FIXES.md](docs/REVIEW_FIXES.md) for full details.

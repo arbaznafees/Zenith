@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zenith-ai"
-version = "0.4.0"
+version = "0.4.1"
 description = "Developer-first runtime security, privacy gateway & task-bound authorization for AI agents"
 readme = "README.md"
 requires-python = ">=3.10"

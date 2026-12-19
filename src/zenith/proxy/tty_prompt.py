@@ -232,6 +232,8 @@ def prompt_user_approval(
 
 def _prompt_windows(banner: str, timeout_seconds: int = 60) -> ApprovalOutcome:
     """Read/Write directly via CONIN$ and CONOUT$ console devices on Windows with non-blocking timeout."""
+    if sys.platform != "win32":
+        return _prompt_posix(banner, timeout_seconds=timeout_seconds)
     try:
         import msvcrt
 
