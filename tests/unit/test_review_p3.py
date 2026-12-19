@@ -257,10 +257,10 @@ def test_repo_hygiene_files_exist():
 
 
 def test_docs_make_no_absolute_security_claims():
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "Zero-Escape" not in readme and "100%" not in readme and "Limitations" in readme
-    assert "Zero-Escape" not in (ROOT / "src/zenith/cli/benchmark.py").read_text()
-    plan = (ROOT / "ENGINEERING_PLAN.md").read_text()
+    assert "Zero-Escape" not in (ROOT / "src/zenith/cli/benchmark.py").read_text(encoding="utf-8")
+    plan = (ROOT / "ENGINEERING_PLAN.md").read_text(encoding="utf-8")
     assert "hatchling" not in plan
 
 

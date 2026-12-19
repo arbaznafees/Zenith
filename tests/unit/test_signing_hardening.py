@@ -15,7 +15,7 @@ from zenith.policies.loader import (
 
 def test_wrong_key_rejected(tmp_path, monkeypatch):
     p = tmp_path / "zenith.yaml"
-    p.write_text('version: "1.0"\npolicy_id: "prod"\ntools: {}\n')
+    p.write_text('version: "1.0"\npolicy_id: "prod"\ntools: {}\n', encoding="utf-8")
     sign_policy(p, "correct-key")
     monkeypatch.setenv("ZENITH_SIGNING_KEY", "wrong-key")
     PolicyLoader.clear_cache()
@@ -38,7 +38,7 @@ def test_crlf_vs_lf_normalized(tmp_path, monkeypatch):
 
 def test_missing_sig_fails_when_required(tmp_path):
     p = tmp_path / "zenith.yaml"
-    p.write_text('version: "1.0"\npolicy_id: "prod"\ntools: {}\n')
+    p.write_text('version: "1.0"\npolicy_id: "prod"\ntools: {}\n', encoding="utf-8")
     PolicyLoader.clear_cache()
     with pytest.raises(PolicyTamperedError):
         PolicyLoader.load_from_file(p, require_signed=True)
@@ -46,13 +46,13 @@ def test_missing_sig_fails_when_required(tmp_path):
 
 def test_rollback_protection_rejects_older_sequence(tmp_path, monkeypatch):
     p = tmp_path / "zenith.yaml"
-    p.write_text('version: "1.0"\npolicy_id: "prod"\ntools: {}\n')
+    p.write_text('version: "1.0"\npolicy_id: "prod"\ntools: {}\n', encoding="utf-8")
     sign_policy(p, "k1", sequence=1)
     old_yaml = p.read_bytes()
     old_sig = (tmp_path / "zenith.yaml.sig").read_bytes()
 
     # Sign and load sequence 2
-    p.write_text('version: "1.0"\npolicy_id: "prod"\ndefault_action: "ALLOW"\ntools: {}\n')
+    p.write_text('version: "1.0"\npolicy_id: "prod"\ndefault_action: "ALLOW"\ntools: {}\n', encoding="utf-8")
     sign_policy(p, "k1", sequence=2)
     monkeypatch.setenv("ZENITH_SIGNING_KEY", "k1")
     PolicyLoader.clear_cache()
@@ -73,10 +73,10 @@ def test_ed25519_keygen_sign_and_verify(tmp_path):
         tmp_path / "pub.pem",
     )
     p = tmp_path / "zenith.yaml"
-    p.write_text('version: "1.0"\npolicy_id: "ed-prod"\ntools: {}\n')
+    p.write_text('version: "1.0"\npolicy_id: "ed-prod"\ntools: {}\n', encoding="utf-8")
     sign_policy(p, private_key_pem=priv_path.read_bytes())
 
-    sig_data = json.loads((tmp_path / "zenith.yaml.sig").read_text())
+    sig_data = json.loads((tmp_path / "zenith.yaml.sig").read_text(encoding="utf-8"))
     assert sig_data["algorithm"] == "Ed25519"
     assert verify_policy_signature(p, public_key_pem=pub_path.read_bytes())
 
@@ -85,7 +85,7 @@ def test_ed25519_keygen_sign_and_verify(tmp_path):
     assert pol.policy_id == "ed-prod"
 
     # Tamper with policy
-    p.write_text('version: "1.0"\npolicy_id: "ed-prod"\ndefault_action: "ALLOW"\ntools: {}\n')
+    p.write_text('version: "1.0"\npolicy_id: "ed-prod"\ndefault_action: "ALLOW"\ntools: {}\n', encoding="utf-8")
     PolicyLoader.clear_cache()
     with pytest.raises(PolicyTamperedError):
         PolicyLoader.load_from_file(p, require_signed=True, public_key=pub_path.read_bytes())
