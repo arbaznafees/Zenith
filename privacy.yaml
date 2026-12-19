@@ -1,0 +1,28 @@
+# Example Zenith Privacy Policy (Data Protection Plane)
+default_action: "tokenise"
+
+entities:
+  EMAIL: "tokenise"
+  PHONE: "mask"
+  AADHAAR: "block"
+  PAN: "redact"
+  GSTIN: "redact"
+  CREDIT_CARD: "block"
+  API_SECRET: "block"
+  PERSON: "tokenise"
+
+custom_terms:
+  PERSON:
+    - "Aarav Sharma"
+
+tasks:
+  loan_eligibility:
+    entities:
+      EMAIL: "redact"
+      PHONE: "redact"
+      PERSON: "redact"
+  support_reply:
+    entities:
+      EMAIL: "tokenise"
+
+require_task: false

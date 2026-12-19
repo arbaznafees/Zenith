@@ -507,6 +507,72 @@ def audit_verify(
 
 
 @app.command()
+def protect(
+    policy: str = typer.Option("privacy.yaml", "--policy", "-p", help="Path to privacy.yaml policy file"),
+    text: Optional[str] = typer.Option(None, "--text", "-t", help="Text to inspect and protect"),
+    file: Optional[str] = typer.Option(None, "--file", "-f", help="Path to text file to inspect and protect"),
+    task: Optional[str] = typer.Option(None, "--task", help="Task template name for adaptive disclosure"),
+    purpose: str = typer.Option("default", "--purpose", help="Restoration purpose scope"),
+) -> None:
+    """Detect and protect PII/secrets locally before sending text to an external model."""
+    from zenith.privacy import PrivacyPolicy, Protector
+
+    if text is None and file is None:
+        console.print("[bold red]Error:[/bold red] Provide --text or --file.")
+        raise typer.Exit(1)
+
+    raw_text = text if text is not None else Path(str(file)).read_text(encoding="utf-8")
+    priv_policy = PrivacyPolicy.from_yaml(policy)
+    protector = Protector(priv_policy)
+    res = protector.protect(raw_text, task=task, purpose=purpose)
+
+    color = "green" if res.decision == "ALLOW" else "red"
+    findings_summary = ", ".join(f"{f.entity}:{f.action}" for f in res.findings) or "none"
+    console.print(
+        Panel(
+            f"Decision:     [bold {color}]{res.decision}[/bold {color}]\n"
+            f"Verification: [cyan]{res.verification}[/cyan]\n"
+            f"Risk Score:   [bold]{res.risk.score}/100 ({res.risk.band})[/bold]\n"
+            f"Findings:     {findings_summary}\n"
+            f"Protected:    {res.text if res.text else '[BLOCKED - NO OUTPUT]'}",
+            title="[bold white]⚡ ZENITH PRIVACY PROTECT[/bold white]",
+            border_style=color,
+        )
+    )
+    if res.decision == "BLOCK":
+        raise typer.Exit(1)
+
+
+@app.command("demo-privacy")
+def demo_privacy() -> None:
+    """Run a scripted privacy protection demo against a local mock LLM upstream."""
+    from zenith.privacy import PrivacyPolicy, Protector
+
+    pol = PrivacyPolicy.from_dict(
+        {
+            "default_action": "tokenise",
+            "entities": {"EMAIL": "tokenise", "PHONE": "mask", "AADHAAR": "block", "API_SECRET": "block"},
+            "custom_terms": {"PERSON": ["Aarav Sharma"]},
+        }
+    )
+    protector = Protector(pol)
+    sample = "Reply to Aarav Sharma <aarav@example.com> or +91 98765 43210 about invoice #42."
+    res = protector.protect(sample, purpose="support")
+    mock_reply = f"Drafted reply to {res.text}"
+    restored = protector.restore(mock_reply, actor="demo-operator", purpose="support", allow=["EMAIL"])
+    console.print(
+        Panel(
+            f"Protected Egress: [cyan]{res.text}[/cyan]\n"
+            f"Risk Score:       [bold]{res.risk.score}/100 ({res.risk.band})[/bold]\n"
+            f"Mock LLM Reply:   {mock_reply}\n"
+            f"Restored (EMAIL): [green]{restored}[/green]",
+            title="[bold white]⚡ ZENITH PRIVACY DEMO[/bold white]",
+            border_style="cyan",
+        )
+    )
+
+
+@app.command()
 def benchmark() -> None:
     """Run The Agent Exploit Benchmark testing 10 real-world agent attack scenarios."""
     from zenith.cli.benchmark import render_benchmark_table, run_exploit_benchmark
