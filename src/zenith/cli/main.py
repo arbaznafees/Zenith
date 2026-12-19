@@ -573,6 +573,29 @@ def demo_privacy() -> None:
 
 
 @app.command()
+def gateway(
+    privacy_policy: str = typer.Option("privacy.yaml", "--privacy-policy", help="Path to privacy.yaml"),
+    policy: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to zenith.yaml action policy"),
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind host (default localhost)"),
+    port: int = typer.Option(8787, "--port", help="Bind port"),
+) -> None:
+    """Start the local OpenAI-compatible Zenith Privacy & Action Gateway."""
+    try:
+        import uvicorn
+    except ImportError as e:
+        console.print("[bold red]Error:[/bold red] Gateway requires `pip install zenith-ai[gateway]`.")
+        raise typer.Exit(1) from e
+
+    from zenith.gateway import create_app
+    from zenith.privacy import PrivacyPolicy, Protector
+
+    priv_pol = PrivacyPolicy.from_yaml(privacy_policy)
+    act_pol = PolicyLoader.load_from_file(policy)
+    fastapi_app = create_app(protector=Protector(priv_pol), engine=PolicyEngine(act_pol))
+    uvicorn.run(fastapi_app, host=host, port=port)
+
+
+@app.command()
 def benchmark() -> None:
     """Run The Agent Exploit Benchmark testing 10 real-world agent attack scenarios."""
     from zenith.cli.benchmark import render_benchmark_table, run_exploit_benchmark
