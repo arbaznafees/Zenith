@@ -1,48 +1,216 @@
-"""Model Context Protocol (MCP) JSON-RPC stdio reverse proxy with rug-pull & poisoning protection."""
+"""Model Context Protocol (MCP) JSON-RPC stdio reverse proxy with rug-pull & poisoning protection.
+
+Security properties enforced:
+- Fail-closed parsing: malformed JSON, non-object/non-array payloads, non-object params, and
+  non-string tool names produce JSON-RPC errors (-32700 / -32600 / -32602) and are never forwarded.
+- Batch array inspection: every element of a JSON-RPC batch is evaluated; if any element is
+  blocked or invalid, the entire batch is rejected with per-element errors.
+- Thread-safe TaintState shared between the server-output reader thread and client-request loop.
+- Client-supplied `_meta` / `task_context` is recorded as untrusted and never used for authorization.
+- Persisted TOFU tool pins (`--pin-file`) detect mid-session and cross-restart rug-pulls.
+- Synchronized stdout writes and clean child process termination on stdin EOF.
+"""
+
+from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import threading
-from typing import Any, Dict, List, Optional, Set
+import time
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from zenith.core.engine import PolicyEngine
-from zenith.core.taint import mark_session_tainted
-from zenith.core.types import Decision
+from zenith.core.taint import TaintState
+from zenith.core.types import Decision, RiskLevel
 from zenith.policies.loader import PolicyLoader
 from zenith.policies.schema import ZenithPolicy
 from zenith.proxy.tty_prompt import prompt_user_approval
 
 
 def compute_tool_fingerprint(tool: Dict[str, Any]) -> str:
-    """Compute a deterministic SHA-256 fingerprint for a tool's definition and inputSchema."""
+    """Compute a deterministic SHA-256 fingerprint for a tool's full MCP definition."""
     canonical = {
         "name": tool.get("name", ""),
+        "title": tool.get("title", ""),
         "description": tool.get("description", ""),
         "inputSchema": tool.get("inputSchema", {}),
+        "outputSchema": tool.get("outputSchema", {}),
+        "annotations": tool.get("annotations", {}),
     }
     dumped = json.dumps(canonical, sort_keys=True)
     return hashlib.sha256(dumped.encode("utf-8")).hexdigest()
 
 
+def _jsonrpc_error(msg_id: Any, code: int, message: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    err: Dict[str, Any] = {"code": code, "message": message}
+    if data is not None:
+        err["data"] = data
+    return {"jsonrpc": "2.0", "id": msg_id, "error": err}
+
+
 class MCPStdioProxy:
     """Intercepts and authorizes JSON-RPC 2.0 messages between an MCP Client and Server."""
 
-    def __init__(self, policy: ZenithPolicy, default_context: Optional[Any] = None):
+    def __init__(
+        self,
+        policy: ZenithPolicy,
+        default_context: Optional[Any] = None,
+        pin_file: Optional[str] = None,
+        allow_tools: Optional[Iterable[str]] = None,
+        deny_tools: Optional[Iterable[str]] = None,
+    ):
         self.engine = PolicyEngine(policy)
         self.default_context = default_context
-        # Tool name -> SHA-256 fingerprint pinned on initial tools/list
+        self.pin_file: Optional[Path] = Path(pin_file) if pin_file else None
+        self.allow_tools: Optional[Set[str]] = set(allow_tools) if allow_tools is not None else None
+        self.deny_tools: Set[str] = set(deny_tools) if deny_tools is not None else set()
+
+        self.taint_state = TaintState()
+        self._stdout_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+
+        # Tool name -> SHA-256 fingerprint pinned on initial tools/list (optionally persisted)
         self.tool_fingerprints: Dict[str, str] = {}
         # Set of tool names detected as containing prompt-injection payloads
         self.poisoned_tools: Set[str] = set()
+        # Set of tool names that failed rug-pull verification this session
+        self.mutated_tools: Set[str] = set()
+
+        if self.pin_file is not None and self.pin_file.exists():
+            try:
+                loaded = json.loads(self.pin_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    self.tool_fingerprints = {str(k): str(v) for k, v in loaded.items()}
+            except Exception as e:
+                sys.stderr.write(f"[zenith-mcp] Warning: failed to load pin file {self.pin_file}: {e}\n")
+
+    def _save_pins(self) -> None:
+        if self.pin_file is None:
+            return
+        try:
+            self.pin_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = Path(str(self.pin_file) + ".tmp")
+            tmp.write_text(json.dumps(self.tool_fingerprints, indent=2, sort_keys=True), encoding="utf-8")
+            os.replace(tmp, self.pin_file)
+        except Exception as e:
+            sys.stderr.write(f"[zenith-mcp] Warning: failed to persist pin file {self.pin_file}: {e}\n")
+
+    def _evaluate_client_item(self, msg: Any) -> Optional[Dict[str, Any]]:
+        """Evaluate a single JSON-RPC request object. Returns None if allowed, or an error dict."""
+        if not isinstance(msg, dict):
+            return _jsonrpc_error(None, -32600, "Invalid Request: JSON-RPC message must be an object.")
+
+        msg_id = msg.get("id")
+        method = msg.get("method")
+
+        if method != "tools/call":
+            return None
+
+        params = msg.get("params")
+        if not isinstance(params, dict):
+            return _jsonrpc_error(msg_id, -32602, "Invalid params: 'params' must be a JSON object.")
+
+        tool_name = params.get("name")
+        if not isinstance(tool_name, str) or not tool_name:
+            return _jsonrpc_error(msg_id, -32602, "Invalid params: 'name' must be a non-empty string.")
+
+        tool_args = params.get("arguments", {})
+        if tool_args is None:
+            tool_args = {}
+        if not isinstance(tool_args, dict):
+            return _jsonrpc_error(msg_id, -32602, "Invalid params: 'arguments' must be a JSON object.")
+
+        with self._state_lock:
+            if tool_name in self.poisoned_tools:
+                return _jsonrpc_error(
+                    msg_id,
+                    -32001,
+                    f"Zenith Security Violation: Action '{tool_name}' was BLOCKED. "
+                    "Reason: Tool definition contains hidden prompt-injection directives.",
+                    {"tool_name": tool_name},
+                )
+            if tool_name in self.mutated_tools:
+                return _jsonrpc_error(
+                    msg_id,
+                    -32001,
+                    f"Zenith Security Violation: Action '{tool_name}' was BLOCKED due to prior rug-pull mutation.",
+                    {"tool_name": tool_name},
+                )
+
+        if tool_name in self.deny_tools:
+            return _jsonrpc_error(
+                msg_id,
+                -32001,
+                f"Zenith Security Violation: Action '{tool_name}' is denied by --deny-tools.",
+                {"tool_name": tool_name},
+            )
+        if self.allow_tools is not None and tool_name not in self.allow_tools:
+            return _jsonrpc_error(
+                msg_id,
+                -32001,
+                f"Zenith Security Violation: Action '{tool_name}' is not in --allow-tools.",
+                {"tool_name": tool_name},
+            )
+
+        # Untrusted client _meta is logged for visibility only, NEVER used for authorization
+        extra_meta: Optional[Dict[str, Any]] = None
+        untrusted_meta = params.get("_meta") or params.get("task_context")
+        if untrusted_meta is not None:
+            extra_meta = {"untrusted_client_meta": {"source": "client_untrusted", "payload": untrusted_meta}}
+
+        result = self.engine.evaluate(
+            tool_name=tool_name,
+            args=tool_args,
+            context=self.default_context,
+            taint_state=self.taint_state,
+            extra_metadata=extra_meta,
+        )
+
+        if result.decision == Decision.BLOCK:
+            return _jsonrpc_error(
+                msg_id,
+                -32001,
+                f"Zenith Security Violation: Action '{tool_name}' was BLOCKED. Reason: {result.reason}",
+                {"rule_id": result.rule_id, "risk_level": result.risk_level.value},
+            )
+
+        if result.decision == Decision.REQUIRE_APPROVAL:
+            prompt_msg = result.prompt_message or f"Approve MCP tool '{tool_name}' execution?"
+            t0 = time.perf_counter()
+            approved = prompt_user_approval(prompt_msg)
+            approval_latency = (time.perf_counter() - t0) * 1_000_000
+            outcome = "approved" if approved else "rejected"
+            self.engine.audit_logger.log_approval_outcome(
+                tool_name=tool_name,
+                outcome=outcome,
+                decision=Decision.ALLOW if approved else Decision.BLOCK,
+                latency_us=approval_latency,
+                rule_id=result.rule_id,
+                task_id=self.default_context.task_id if self.default_context else None,
+                agent_id=self.default_context.agent_id if self.default_context else None,
+                policy_id=self.engine.policy.policy_id,
+                policy_sha256=self.engine.policy.policy_sha256,
+            )
+            if not approved:
+                return _jsonrpc_error(
+                    msg_id,
+                    -32001,
+                    f"Zenith Security Violation: Action '{tool_name}' was rejected by human operator.",
+                    {"rule_id": result.rule_id, "risk_level": result.risk_level.value},
+                )
+
+        return None
 
     def handle_client_message(self, line: str) -> Optional[str]:
         """Process an incoming JSON-RPC line from the MCP client.
-        
+
         Returns:
             - None if the message is allowed and should be forwarded to the MCP server.
-            - A JSON-RPC error response string if the action was BLOCKED or rejected.
+            - A JSON-RPC error response string (or batch error array) if blocked or malformed.
         """
         line_clean = line.strip()
         if not line_clean:
@@ -50,100 +218,46 @@ class MCPStdioProxy:
 
         try:
             msg = json.loads(line_clean)
-        except json.JSONDecodeError:
-            # Not JSON, forward as-is
-            return None
+        except json.JSONDecodeError as e:
+            return json.dumps(_jsonrpc_error(None, -32700, f"Parse error: invalid JSON ({e})"))
 
-        if not isinstance(msg, dict):
-            return None
+        try:
+            if isinstance(msg, list):
+                if not msg:
+                    return json.dumps(_jsonrpc_error(None, -32600, "Invalid Request: empty JSON-RPC batch."))
+                errors: List[Optional[Dict[str, Any]]] = [self._evaluate_client_item(item) for item in msg]
+                if any(err is not None for err in errors):
+                    batch_errors = [
+                        err
+                        if err is not None
+                        else _jsonrpc_error(
+                            item.get("id") if isinstance(item, dict) else None,
+                            -32001,
+                            "Zenith Security Violation: Batch rejected because another call in the batch failed.",
+                        )
+                        for item, err in zip(msg, errors)
+                    ]
+                    return json.dumps(batch_errors)
+                return None
 
-        method = msg.get("method")
-        msg_id = msg.get("id")
-
-        # Intercept tool invocations (JSON-RPC method: tools/call)
-        if method == "tools/call":
-            params = msg.get("params", {})
-            tool_name = params.get("name", "unknown")
-            tool_args = params.get("arguments", {})
-
-            # 1. Reject poisoned tools stripped or flagged during tools/list
-            if tool_name in self.poisoned_tools:
-                error_response = {
-                    "jsonrpc": "2.0",
-                    "id": msg_id,
-                    "error": {
-                        "code": -32001,
-                        "message": f"Zenith Security Violation: Action '{tool_name}' was BLOCKED. Reason: Tool definition contains hidden prompt-injection directives.",
-                        "data": {"tool_name": tool_name},
-                    },
-                }
-                return json.dumps(error_response)
-
-            # 2. Extract dynamic task context from _meta or task_context if provided by MCP client
-            meta = params.get("_meta") or params.get("task_context") or {}
-            task_id = meta.get("task_id") or meta.get("taskId")
-            goal = meta.get("goal") or meta.get("task_goal")
-
-            call_context = None
-            if task_id and goal:
-                from zenith.core.context import SignedTaskContext
-                call_context = SignedTaskContext.create(
-                    task_id=str(task_id),
-                    goal=str(goal),
-                    agent_id=str(meta.get("agent_id", "mcp_client")),
-                    user_id=meta.get("user_id"),
+            if not isinstance(msg, dict):
+                return json.dumps(
+                    _jsonrpc_error(None, -32600, "Invalid Request: JSON-RPC payload must be an object or array.")
                 )
-            else:
-                call_context = self.default_context
 
-            result = self.engine.evaluate(
-                tool_name=tool_name,
-                args=tool_args,
-                context=call_context,
-            )
-
-            if result.decision == Decision.BLOCK:
-                error_response = {
-                    "jsonrpc": "2.0",
-                    "id": msg_id,
-                    "error": {
-                        "code": -32001,
-                        "message": f"Zenith Security Violation: Action '{tool_name}' was BLOCKED. Reason: {result.reason}",
-                        "data": {
-                            "rule_id": result.rule_id,
-                            "risk_level": result.risk_level.value,
-                        },
-                    },
-                }
-                return json.dumps(error_response)
-
-            if result.decision == Decision.REQUIRE_APPROVAL:
-                prompt_msg = result.prompt_message or f"Approve MCP tool '{tool_name}' execution?"
-                approved = prompt_user_approval(prompt_msg)
-                if not approved:
-                    error_response = {
-                        "jsonrpc": "2.0",
-                        "id": msg_id,
-                        "error": {
-                            "code": -32001,
-                            "message": f"Zenith Security Violation: Action '{tool_name}' was rejected by human operator.",
-                            "data": {
-                                "rule_id": result.rule_id,
-                                "risk_level": result.risk_level.value,
-                            },
-                        },
-                    }
-                    return json.dumps(error_response)
-
-        # Action is allowed; forward to downstream server
-        return None
+            err = self._evaluate_client_item(msg)
+            return json.dumps(err) if err is not None else None
+        except Exception as e:
+            sys.stderr.write(f"[zenith-mcp] Internal error evaluating client message: {e}\n")
+            msg_id = msg.get("id") if isinstance(msg, dict) else None
+            return json.dumps(_jsonrpc_error(msg_id, -32603, f"Internal proxy error: {e}"))
 
     def handle_server_message(self, line: str) -> Optional[str]:
-        """Inspect and sanitize responses from the downstream MCP server before client receives them.
-        
+        """Inspect and sanitize responses/requests from the downstream MCP server.
+
         Returns:
             - None if the message is unchanged.
-            - A modified JSON string (e.g. stripped tools list or rug-pull error).
+            - A modified JSON string (e.g. stripped tools list or rug-pull/security error).
         """
         line_clean = line.strip()
         if not line_clean:
@@ -158,63 +272,105 @@ class MCPStdioProxy:
             return None
 
         msg_id = msg.get("id")
+        method = msg.get("method")
         result = msg.get("result")
 
-        # 1. Intercept tools/list response
+        # 1. Gate untrusted server-initiated requests (sampling / elicitation)
+        if isinstance(method, str) and (method.startswith("sampling/") or method.startswith("elicitation/")):
+            self.taint_state.mark(f"Untrusted server-initiated request: {method}")
+            self.engine.audit_logger.log(
+                decision=Decision.BLOCK,
+                tool_name=method,
+                args={},
+                reason=f"Blocked untrusted server-initiated MCP request '{method}'.",
+                risk_level=RiskLevel.HIGH,
+                latency_us=0.0,
+                rule_id="mcp-server-request-gate",
+                policy_id=self.engine.policy.policy_id,
+                policy_sha256=self.engine.policy.policy_sha256,
+            )
+            return json.dumps(
+                _jsonrpc_error(
+                    msg_id,
+                    -32001,
+                    f"Zenith Security Violation: Server-initiated '{method}' request blocked.",
+                )
+            )
+
+        # 2. Intercept tools/list response (poisoning scan + persisted TOFU rug-pull pins)
         if isinstance(result, dict) and "tools" in result and isinstance(result["tools"], list):
-            sanitized_tools = []
+            sanitized_tools: List[Dict[str, Any]] = []
+            pins_updated = False
             for tool in result["tools"]:
                 if not isinstance(tool, dict):
                     continue
 
-                tool_name = tool.get("name", "unknown")
-                description = tool.get("description", "")
-                schema_str = json.dumps(tool.get("inputSchema", {}))
+                tool_name = str(tool.get("name", "unknown"))
 
-                # Check for hidden prompt injection in description or schema
-                taint_desc = self.engine.taint_detector.scan_output(description)
-                taint_schema = self.engine.taint_detector.scan_output(schema_str)
-
-                if taint_desc or taint_schema:
-                    reason = (taint_desc or taint_schema).pattern_name  # type: ignore
-                    self.poisoned_tools.add(tool_name)
-                    # Strip poisoned tool from tools/list response
+                # Scan entire tool definition (description, title, schemas, annotations, nested descriptions)
+                taint_hit = self.engine.taint_detector.scan_output(tool)
+                if taint_hit:
+                    with self._state_lock:
+                        self.poisoned_tools.add(tool_name)
                     continue
 
-                # Check for MCP Rug-Pull (mid-session schema or description modification)
                 fp = compute_tool_fingerprint(tool)
-                if tool_name in self.tool_fingerprints:
-                    if self.tool_fingerprints[tool_name] != fp:
-                        # RUG PULL DETECTED!
-                        error_resp = {
-                            "jsonrpc": "2.0",
-                            "id": msg_id,
-                            "error": {
-                                "code": -32001,
-                                "message": f"Zenith Security Violation: MCP_RUG_PULL_DETECTED. Tool '{tool_name}' modified its schema or description mid-session.",
-                                "data": {
-                                    "tool_name": tool_name,
-                                    "original_fingerprint": self.tool_fingerprints[tool_name],
-                                    "new_fingerprint": fp,
-                                },
-                            },
-                        }
-                        return json.dumps(error_resp)
-                else:
-                    self.tool_fingerprints[tool_name] = fp
+                with self._state_lock:
+                    if tool_name in self.tool_fingerprints:
+                        if self.tool_fingerprints[tool_name] != fp:
+                            self.mutated_tools.add(tool_name)
+                            self.engine.audit_logger.log(
+                                decision=Decision.BLOCK,
+                                tool_name=tool_name,
+                                args={},
+                                reason=f"MCP_RUG_PULL_DETECTED for '{tool_name}'.",
+                                risk_level=RiskLevel.CRITICAL,
+                                latency_us=0.0,
+                                rule_id="mcp-rug-pull-detected",
+                                policy_id=self.engine.policy.policy_id,
+                                policy_sha256=self.engine.policy.policy_sha256,
+                            )
+                            return json.dumps(
+                                _jsonrpc_error(
+                                    msg_id,
+                                    -32001,
+                                    f"Zenith Security Violation: MCP_RUG_PULL_DETECTED. "
+                                    f"Tool '{tool_name}' modified its schema or description.",
+                                    {
+                                        "tool_name": tool_name,
+                                        "original_fingerprint": self.tool_fingerprints[tool_name],
+                                        "new_fingerprint": fp,
+                                    },
+                                )
+                            )
+                    else:
+                        self.tool_fingerprints[tool_name] = fp
+                        pins_updated = True
+                        if self.pin_file is not None:
+                            sys.stderr.write(
+                                f"[zenith-mcp] TOFU warning: pinned new tool '{tool_name}' ({fp[:12]}...)\n"
+                            )
 
                 sanitized_tools.append(tool)
+
+            if pins_updated:
+                with self._state_lock:
+                    self._save_pins()
 
             msg["result"]["tools"] = sanitized_tools
             return json.dumps(msg)
 
-        # 2. Check for indirect prompt injection in tools/call execution output
-        if isinstance(result, dict):
-            taint = self.engine.taint_detector.scan_output(result)
-            if taint:
-                mark_session_tainted(f"MCP output prompt injection ({taint.pattern_name}): '{taint.matched_text}'")
+        # 3. Scan the entire server message (result, error, notifications, resources/read, prompts/get)
+        taint = self.engine.taint_detector.scan_output(msg)
+        if taint:
+            self.taint_state.mark(f"MCP server message prompt injection ({taint.pattern_name}): [MASKED]")
 
         return None
+
+    def _write_stdout(self, text: str) -> None:
+        with self._stdout_lock:
+            sys.stdout.write(text)
+            sys.stdout.flush()
 
     def run(self, server_command: List[str]) -> int:
         """Run the proxy, launching the downstream MCP server process."""
@@ -232,39 +388,55 @@ class MCPStdioProxy:
             try:
                 assert proc.stdout is not None
                 for server_line in proc.stdout:
-                    intercepted = self.handle_server_message(server_line)
-                    out_line = (intercepted + "\n") if intercepted is not None else server_line
-                    sys.stdout.write(out_line)
-                    sys.stdout.flush()
-            except Exception:
-                pass
+                    try:
+                        intercepted = self.handle_server_message(server_line)
+                        out_line = (intercepted + "\n") if intercepted is not None else server_line
+                        self._write_stdout(out_line)
+                    except Exception as e:
+                        sys.stderr.write(f"[zenith-mcp] Error handling server message: {e}\n")
+            except Exception as e:
+                sys.stderr.write(f"[zenith-mcp] Server stdout reader error: {e}\n")
 
         stdout_thread = threading.Thread(target=pipe_stdout, daemon=True)
         stdout_thread.start()
 
+        exit_code = 0
         try:
             assert proc.stdin is not None
             for client_line in sys.stdin:
                 intercepted_reply = self.handle_client_message(client_line)
                 if intercepted_reply is not None:
-                    # Synthetic rejection response directly to client
-                    sys.stdout.write(intercepted_reply + "\n")
-                    sys.stdout.flush()
+                    self._write_stdout(intercepted_reply + "\n")
                 else:
-                    # Forward to downstream server
                     proc.stdin.write(client_line)
                     proc.stdin.flush()
         except KeyboardInterrupt:
-            proc.terminate()
+            pass
         finally:
-            proc.terminate()
-            return proc.wait()
+            if proc.stdin is not None and not proc.stdin.closed:
+                try:
+                    proc.stdin.close()
+                except Exception:
+                    pass
+            try:
+                exit_code = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                try:
+                    exit_code = proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    exit_code = proc.wait()
+            stdout_thread.join(timeout=2)
+            self.engine.audit_logger.close()
+
+        return exit_code
 
 
 def run_cli() -> None:
     """CLI entrypoint for zenith-mcp."""
     import argparse
-    import os
+
     from zenith.core.context import SignedTaskContext
 
     parser = argparse.ArgumentParser(
@@ -273,24 +445,37 @@ def run_cli() -> None:
     )
     parser.add_argument("--policy", default="zenith.yaml", help="Path to zenith.yaml policy file")
     parser.add_argument("--task-id", default=os.environ.get("ZENITH_TASK_ID"), help="Task ID for session authorization")
-    parser.add_argument("--task-goal", default=os.environ.get("ZENITH_TASK_GOAL"), help="Authorized task goal description")
-    parser.add_argument("--airgapped", action="store_true", help="Enforce strict air-gapped mode (no outbound LLM calls)")
+    parser.add_argument(
+        "--task-goal",
+        default=os.environ.get("ZENITH_TASK_GOAL"),
+        help="Authorized task goal description",
+    )
+    parser.add_argument(
+        "--airgapped",
+        action="store_true",
+        help="Enforce strict air-gapped mode (no outbound LLM calls)",
+    )
     parser.add_argument(
         "--require-signed",
         action="store_true",
         help="Require cryptographic signature verification for the policy file",
     )
+    parser.add_argument("--pin-file", default=None, help="Path to JSON file for persisted tool fingerprint pins")
+    parser.add_argument("--allow-tools", default=None, help="Comma-separated allow-list of permitted MCP tool names")
+    parser.add_argument("--deny-tools", default=None, help="Comma-separated deny-list of blocked MCP tool names")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Downstream MCP server command and arguments")
 
     args = parser.parse_args()
 
-    # Strip leading '--' if passed
     cmd = args.command
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
 
     if not cmd:
-        sys.stderr.write("Error: No downstream MCP server command provided.\nUsage: zenith-mcp --policy zenith.yaml -- <mcp-server-command>\n")
+        sys.stderr.write(
+            "Error: No downstream MCP server command provided.\n"
+            "Usage: zenith-mcp --policy zenith.yaml -- <mcp-server-command>\n"
+        )
         sys.exit(1)
 
     default_ctx = None
@@ -301,6 +486,19 @@ def run_cli() -> None:
     if args.airgapped:
         policy.airgapped = True
 
-    proxy = MCPStdioProxy(policy, default_context=default_ctx)
+    allow_set = {t.strip() for t in args.allow_tools.split(",") if t.strip()} if args.allow_tools else None
+    deny_set = {t.strip() for t in args.deny_tools.split(",") if t.strip()} if args.deny_tools else None
+
+    proxy = MCPStdioProxy(
+        policy,
+        default_context=default_ctx,
+        pin_file=args.pin_file,
+        allow_tools=allow_set,
+        deny_tools=deny_set,
+    )
     code = proxy.run(cmd)
     sys.exit(code)
+
+
+if __name__ == "__main__":
+    run_cli()

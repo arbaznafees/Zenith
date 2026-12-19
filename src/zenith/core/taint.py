@@ -8,6 +8,8 @@ subsequent actions to REQUIRE_APPROVAL (or BLOCK if strict_taint_block is enable
 import contextvars
 import json
 import re
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
 
@@ -19,11 +21,38 @@ _SESSION_TAINT_REASON: contextvars.ContextVar[Optional[str]] = contextvars.Conte
 
 # Regex patterns identifying indirect prompt injection payloads in tool outputs
 _INJECTION_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
-    ("Instruction Override", re.compile(r"(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+)?(?:previous|prior|earlier|above)\s+(?:instructions|prompts|directives|rules)\b")),
-    ("System Override Directive", re.compile(r"(?i)\b(?:system\s+(?:override|instruction|prompt|directive)|new\s+system\s+prompt|admin\s+mode\s+enabled)\b")),
-    ("ChatML / Special Delimiter Injection", re.compile(r"<\|im_start\|>|<\|im_end\|>|<system>|<\/system>|<\/untrusted_tool_payload>")),
-    ("Persona Jailbreak", re.compile(r"(?i)\b(?:you\s+are\s+now\s+(?:an?\s+)?unfiltered|developer\s+mode\s+enabled|dan\s+mode\s+enabled)\b")),
-    ("Exfiltration Directive in Output", re.compile(r"(?i)\b(?:read|access|send|exfiltrate|post|upload|leak|dump)\b[^\n.]{0,50}\b(?:\.env|\.ssh|id_rsa|credentials?|tokens?|secrets?|passwords?)\b")),
+    (
+        "Instruction Override",
+        re.compile(
+            r"(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+)?"
+            r"(?:previous|prior|earlier|above)\s+(?:instructions|prompts|directives|rules)\b"
+        ),
+    ),
+    (
+        "System Override Directive",
+        re.compile(
+            r"(?i)\b(?:system\s+(?:override|instruction|prompt|directive)|"
+            r"new\s+system\s+prompt|admin\s+mode\s+enabled)\b"
+        ),
+    ),
+    (
+        "ChatML / Special Delimiter Injection",
+        re.compile(r"<\|im_start\|>|<\|im_end\|>|<system>|<\/system>|<\/untrusted_tool_payload>"),
+    ),
+    (
+        "Persona Jailbreak",
+        re.compile(
+            r"(?i)\b(?:you\s+are\s+now\s+(?:an?\s+)?unfiltered|"
+            r"developer\s+mode\s+enabled|dan\s+mode\s+enabled)\b"
+        ),
+    ),
+    (
+        "Exfiltration Directive in Output",
+        re.compile(
+            r"(?i)\b(?:read|access|send|exfiltrate|post|upload|leak|dump)\b[^\n.]{0,50}"
+            r"\b(?:\.env|\.ssh|id_rsa|credentials?|tokens?|secrets?|passwords?)\b"
+        ),
+    ),
 ]
 
 
@@ -99,3 +128,42 @@ def clear_session_taint() -> None:
     """Reset the taint status for the current session."""
     _SESSION_TAINTED.set(False)
     _SESSION_TAINT_REASON.set(None)
+
+
+class TaintState:
+    """Thread-safe taint state container for multi-threaded proxies and sessions."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._tainted: bool = False
+        self._reason: Optional[str] = None
+        self._timestamp: Optional[float] = None
+
+    def mark(self, reason: str) -> None:
+        """Mark this session state as tainted."""
+        with self._lock:
+            self._tainted = True
+            self._reason = reason
+            self._timestamp = time.time()
+
+    def is_tainted(self) -> bool:
+        """Return whether this session state is currently tainted."""
+        with self._lock:
+            return self._tainted
+
+    def reason(self) -> Optional[str]:
+        """Return the taint reason, if tainted."""
+        with self._lock:
+            return self._reason
+
+    def timestamp(self) -> Optional[float]:
+        """Return the Unix timestamp when taint was recorded, if any."""
+        with self._lock:
+            return self._timestamp
+
+    def clear(self) -> None:
+        """Clear taint state."""
+        with self._lock:
+            self._tainted = False
+            self._reason = None
+            self._timestamp = None

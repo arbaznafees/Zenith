@@ -12,7 +12,7 @@ from zenith.core.exceptions import (
 )
 from zenith.core.rate_limit import VelocityCircuitBreaker
 from zenith.core.shields import AutonomousThreatShield
-from zenith.core.taint import TaintDetector, get_session_taint_reason, is_session_tainted
+from zenith.core.taint import TaintDetector, TaintState, get_session_taint_reason, is_session_tainted
 from zenith.core.types import Decision, EvaluationResult, RiskLevel
 from zenith.policies.schema import Tier1Rule, ToolPolicy, ZenithPolicy
 
@@ -36,6 +36,8 @@ class PolicyEngine:
         args: Dict[str, Any],
         context: Optional[SignedTaskContext] = None,
         require_context: bool = False,
+        taint_state: Optional[TaintState] = None,
+        extra_metadata: Optional[Dict[str, Any]] = None,
     ) -> EvaluationResult:
         """Run full evaluation pipeline on proposed tool call.
 
@@ -44,6 +46,8 @@ class PolicyEngine:
             args: The dictionary of arguments passed to the tool.
             context: Optional explicit SignedTaskContext (otherwise read from contextvars).
             require_context: If True, reject calls that have no active TaskContext.
+            taint_state: Optional thread-safe TaintState (used by multi-threaded proxies).
+            extra_metadata: Optional metadata merged into the audit record.
         """
         t0 = time.perf_counter()
         result = self._evaluate_internal(
@@ -51,6 +55,7 @@ class PolicyEngine:
             args=args,
             context=context,
             require_context=require_context,
+            taint_state=taint_state,
         )
         latency_us = (time.perf_counter() - t0) * 1_000_000
 
@@ -62,6 +67,10 @@ class PolicyEngine:
             raw_val = args[tool_policy.value_field]
             if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
                 metric_value = float(raw_val)
+
+        merged_meta = dict(result.metadata or {})
+        if extra_metadata:
+            merged_meta.update(extra_metadata)
 
         # Log audit entry
         active_ctx = context or get_current_context(require_context=False)
@@ -76,7 +85,7 @@ class PolicyEngine:
             task_id=active_ctx.task_id if active_ctx else None,
             agent_id=active_ctx.agent_id if active_ctx else None,
             user_id=active_ctx.user_id if active_ctx else None,
-            metadata=result.metadata,
+            metadata=merged_meta,
             category=category,
             metric_value=metric_value,
             policy_id=self.policy.policy_id,
@@ -91,10 +100,16 @@ class PolicyEngine:
         args: Dict[str, Any],
         context: Optional[SignedTaskContext] = None,
         require_context: bool = False,
+        taint_state: Optional[TaintState] = None,
     ) -> EvaluationResult:
-        # 0. Session Taint Tracking Defense
-        if is_session_tainted():
-            taint_reason = get_session_taint_reason() or "Indirect prompt injection detected in prior tool output"
+        # 0. Session Taint Tracking Defense (consults both ContextVar and thread-safe TaintState)
+        state_tainted = taint_state.is_tainted() if taint_state is not None else False
+        if is_session_tainted() or state_tainted:
+            taint_reason = (
+                (taint_state.reason() if state_tainted and taint_state is not None else None)
+                or get_session_taint_reason()
+                or "Indirect prompt injection detected in prior tool output"
+            )
             if self.policy.strict_taint_block:
                 return EvaluationResult(
                     decision=Decision.BLOCK,

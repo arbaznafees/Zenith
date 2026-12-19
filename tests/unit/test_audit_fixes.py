@@ -78,7 +78,7 @@ def test_mcp_proxy_extracts_dynamic_meta_task_context():
     assert data["error"]["code"] == -32001
     assert "Task goal must authorize export" in data["error"]["message"]
 
-    # 2. With dynamic _meta context: should succeed
+    # 2. Untrusted client _meta MUST NOT be trusted for authorization
     req_with_ctx = {
         "jsonrpc": "2.0",
         "id": 103,
@@ -92,7 +92,14 @@ def test_mcp_proxy_extracts_dynamic_meta_task_context():
             },
         },
     }
-    allowed_res = proxy.handle_client_message(json.dumps(req_with_ctx))
+    untrusted_res = proxy.handle_client_message(json.dumps(req_with_ctx))
+    assert untrusted_res is not None
+    assert json.loads(untrusted_res)["error"]["code"] == -32001
+
+    # 3. Trusted default_context (from CLI flags / host) authorizes the call
+    trusted_ctx = SignedTaskContext.create(task_id="T-999", goal="Please export database metrics", agent_id="mcp_proxy")
+    trusted_proxy = MCPStdioProxy(policy, default_context=trusted_ctx)
+    allowed_res = trusted_proxy.handle_client_message(json.dumps(req_with_ctx))
     assert allowed_res is None  # Allowed and forwarded
 
 
