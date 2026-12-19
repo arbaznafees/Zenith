@@ -26,7 +26,11 @@ class PolicyEngine:
             log_path=policy.audit_log,
             enabled=bool(policy.audit_log != "disabled"),
         )
-        self.threat_shield = AutonomousThreatShield(enabled=policy.builtin_shields)
+        self.threat_shield = AutonomousThreatShield(
+            enabled=policy.builtin_shields,
+            resolve_dns=policy.resolve_dns,
+            airgapped=policy.airgapped,
+        )
         self.taint_detector = TaintDetector()
         self.circuit_breaker = VelocityCircuitBreaker()
 

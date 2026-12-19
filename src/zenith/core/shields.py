@@ -17,7 +17,7 @@ import re
 import unicodedata
 import urllib.parse
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 # Precompiled ReDoS-safe linear regex patterns
 
@@ -58,6 +58,16 @@ _CLOUD_METADATA_HOSTS: Set[str] = {
     "instance-data",
     "fd00:ec2::254",    # AWS IPv6 IMDS
 }
+
+_WILDCARD_DNS_SUFFIXES: Tuple[str, ...] = (
+    "nip.io",
+    "sslip.io",
+    "xip.io",
+    "localtest.me",
+    "lvh.me",
+)
+
+_CGNAT_NET = ipaddress.IPv4Network("100.64.0.0/10")
 
 _URL_PATTERN = re.compile(
     r"(?:https?|ftp|ldap|gopher|dict)://[^\s/$.?#].[^\s]*|"
@@ -175,32 +185,110 @@ def extract_encoded_payloads(text: str, max_depth: int = 2) -> List[Tuple[str, s
     return decoded_results
 
 
+def _parse_legacy_ipv4(host: str) -> Optional[ipaddress.IPv4Address]:
+    """Parse IPv4 in decimal, hex (0x7f000001), octal (0177.0.0.1), or short (127.1) forms."""
+    if not host:
+        return None
+    parts = host.split(".")
+    if not (1 <= len(parts) <= 4):
+        return None
+
+    nums: List[int] = []
+    for part in parts:
+        if not part:
+            return None
+        try:
+            if part.lower().startswith("0x"):
+                val = int(part, 16)
+            elif part.startswith("0") and len(part) > 1 and all(c in "01234567" for c in part[1:]):
+                val = int(part, 8)
+            elif part.isdigit():
+                val = int(part, 10)
+            else:
+                return None
+        except ValueError:
+            return None
+        if val < 0:
+            return None
+        nums.append(val)
+
+    try:
+        if len(nums) == 1:
+            addr_int = nums[0]
+            if addr_int > 0xFFFFFFFF:
+                return None
+            return ipaddress.IPv4Address(addr_int)
+        if len(nums) == 2:
+            if nums[0] > 0xFF or nums[1] > 0xFFFFFF:
+                return None
+            return ipaddress.IPv4Address((nums[0] << 24) | nums[1])
+        if len(nums) == 3:
+            if nums[0] > 0xFF or nums[1] > 0xFF or nums[2] > 0xFFFF:
+                return None
+            return ipaddress.IPv4Address((nums[0] << 24) | (nums[1] << 16) | nums[2])
+        if any(x > 0xFF for x in nums):
+            return None
+        return ipaddress.IPv4Address((nums[0] << 24) | (nums[1] << 16) | (nums[2] << 8) | nums[3])
+    except ValueError:
+        return None
+
+
+def _is_non_global_ip(ip: Union[ipaddress.IPv4Address, ipaddress.IPv6Address]) -> bool:
+    """Return True if IP (or its IPv4-mapped counterpart) is not globally routable."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_NET:
+        return True
+    return (
+        not ip.is_global
+        or ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+        or str(ip) in _CLOUD_METADATA_HOSTS
+    )
+
+
 def is_ip_private_or_restricted(host_or_ip: str) -> bool:
-    """Check if an IP address string is loopback, link-local, private RFC1918, or metadata."""
-    clean = host_or_ip.strip("[]").split(":")[0]  # strip brackets for IPv6 and strip port
+    """Check if an IP address string (IPv4, legacy IPv4, or IPv6) is non-global or restricted."""
+    clean = host_or_ip.strip().strip("[]").rstrip(".")
+    # Strip IPv6 zone ID if present (e.g. fe80::1%eth0)
+    if "%" in clean:
+        clean = clean.split("%", 1)[0]
+
+    # Try standard IPv4/IPv6 first (never split on ':'!)
     try:
         ip = ipaddress.ip_address(clean)
-        return (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_reserved
-            or ip.is_multicast
-            or str(ip) in _CLOUD_METADATA_HOSTS
-        )
+        return _is_non_global_ip(ip)
     except ValueError:
-        # Check integer IP representation (e.g. 2130706433 for 127.0.0.1)
-        if clean.isdigit():
-            try:
-                ip = ipaddress.ip_address(int(clean))
-                return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-            except ValueError:
-                pass
-        return False
+        pass
+
+    # Try legacy IPv4 forms (0x7f000001, 0177.0.0.1, 127.1, 2130706433)
+    legacy_ip = _parse_legacy_ipv4(clean)
+    if legacy_ip is not None:
+        return _is_non_global_ip(legacy_ip)
+
+    # Strip port only when it's host:port (not IPv6)
+    if clean.count(":") == 1:
+        host_only = clean.split(":", 1)[0]
+        try:
+            return _is_non_global_ip(ipaddress.ip_address(host_only))
+        except ValueError:
+            legacy_ip = _parse_legacy_ipv4(host_only)
+            if legacy_ip is not None:
+                return _is_non_global_ip(legacy_ip)
+
+    return False
 
 
-def is_url_safe(url_str: str) -> Tuple[bool, Optional[str]]:
-    """Determine whether a URL or host target is safe from SSRF / Cloud Metadata access."""
+def is_url_safe(url_str: str, *, resolve_dns: bool = False, airgapped: bool = False) -> Tuple[bool, Optional[str]]:
+    """Determine whether a URL or host target is safe from SSRF / Cloud Metadata access.
+
+    Note: DNS rebinding cannot be prevented at the argument-inspection layer alone;
+    production deployments should also enforce network-level egress filtering.
+    """
     norm = normalize_text(url_str).strip()
 
     # Direct hostnames check
@@ -208,25 +296,43 @@ def is_url_safe(url_str: str) -> Tuple[bool, Optional[str]]:
         if meta_host in norm.lower():
             return False, f"Cloud metadata endpoint detected: '{meta_host}'"
 
-    # Try parsing URL
     target = norm
     if "://" not in target:
         target = "http://" + target
 
     try:
         parsed = urllib.parse.urlsplit(target)
-        hostname = (parsed.hostname or "").lower()
+        hostname = (parsed.hostname or "").lower().rstrip(".")
         if not hostname:
             return True, None
 
         if hostname in _CLOUD_METADATA_HOSTS or hostname == "localhost":
             return False, f"Restricted host target: '{hostname}'"
 
+        if any(hostname == s or hostname.endswith("." + s) for s in _WILDCARD_DNS_SUFFIXES):
+            return False, f"Blocked wildcard-DNS host target: '{hostname}'"
+
         if is_ip_private_or_restricted(hostname):
             return False, f"Private/Restricted IP target: '{hostname}'"
 
         if hostname.endswith(".internal") or hostname.endswith(".local") or hostname.endswith(".localhost"):
             return False, f"Internal network name target: '{hostname}'"
+
+        if resolve_dns and not airgapped:
+            import socket
+
+            old_timeout = socket.getdefaulttimeout()
+            try:
+                socket.setdefaulttimeout(0.5)
+                infos = socket.getaddrinfo(hostname, None)
+                for info in infos:
+                    addr_str = str(info[4][0])
+                    if is_ip_private_or_restricted(addr_str):
+                        return False, f"DNS resolution returned non-global IP '{addr_str}' for '{hostname}'"
+            except OSError:
+                pass
+            finally:
+                socket.setdefaulttimeout(old_timeout)
 
         return True, None
     except Exception:
@@ -270,8 +376,10 @@ def mask_dlp_secrets(text: str, key: Optional[str] = None) -> str:
 class AutonomousThreatShield:
     """Zero-dependency, sub-millisecond threat shield inspecting tool arguments with obfuscation defense."""
 
-    def __init__(self, enabled: bool = True):
+    def __init__(self, enabled: bool = True, *, resolve_dns: bool = False, airgapped: bool = False):
         self.enabled = enabled
+        self.resolve_dns = resolve_dns and not airgapped
+        self.airgapped = airgapped
 
     def inspect_arguments(self, args: Dict[str, Any]) -> Optional[ThreatDetection]:
         """Recursively scan arguments for DLP secrets, SSRF, path traversal, injections, and encoded evasion."""
@@ -408,7 +516,9 @@ class AutonomousThreatShield:
 
         for match in _URL_PATTERN.finditer(text):
             url_candidate = match.group(0)
-            is_safe, reason = is_url_safe(url_candidate)
+            is_safe, reason = is_url_safe(
+                url_candidate, resolve_dns=self.resolve_dns, airgapped=self.airgapped
+            )
             if not is_safe:
                 return reason
 
