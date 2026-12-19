@@ -265,7 +265,14 @@ def test_docs_make_no_absolute_security_claims():
 
 
 def test_version_is_bumped():
-    assert 'version = "0.4.0"' in (ROOT / "pyproject.toml").read_text()
+    import tomllib
+
+    import zenith
+
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    v = data["project"]["version"]
+    assert tuple(int(x) for x in v.split(".")) >= (0, 4, 0)
+    assert zenith.__version__ == v
 
 
 def _run(*args):
