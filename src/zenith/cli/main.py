@@ -431,10 +431,16 @@ def verify(
 @app.command("audit-verify")
 def audit_verify(
     log: str = typer.Option("zenith_audit.jsonl", "--log", "-l", help="Path to audit JSONL file"),
+    head: Optional[str] = typer.Option(None, "--head", help="Optional path to signed .head checkpoint file"),
+    key_env: str = typer.Option("ZENITH_AUDIT_KEY", "--key-env", help="Environment variable containing audit HMAC key"),
+    key: Optional[str] = typer.Option(None, "--key", "-k", help="Direct audit HMAC key"),
 ) -> None:
-    """Verify the cryptographic hash-chain of a Zenith audit ledger."""
+    """Verify the cryptographic hash-chain, MACs, and checkpoint of a Zenith audit ledger."""
+    import os
     from zenith.core.audit import verify_audit_log
-    valid, count, error = verify_audit_log(log)
+
+    audit_key = key if key is not None else os.environ.get(key_env)
+    valid, count, error = verify_audit_log(log, head_path=head, key=audit_key)
     if valid:
         console.print(
             Panel(

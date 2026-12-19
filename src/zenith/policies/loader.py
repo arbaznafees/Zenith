@@ -100,7 +100,7 @@ def _extract_policy_id_from_bytes(raw_bytes: bytes) -> str:
     try:
         parsed = yaml.safe_load(raw_bytes.decode("utf-8"))
         if isinstance(parsed, dict) and isinstance(parsed.get("policy_id"), str):
-            return parsed["policy_id"]
+            return str(parsed["policy_id"])
     except Exception:
         pass
     return "unknown"

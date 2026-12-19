@@ -3,14 +3,11 @@
 import time
 from typing import Any, Dict, Optional
 
-from zenith.core.audit import AuditLogger
+from zenith.core.audit import AuditLogger, keyed_fingerprint
 from zenith.core.context import SignedTaskContext, get_current_context
 from zenith.core.evaluator import SafeASTEvaluator, safe_interpolate
 from zenith.core.exceptions import (
-    ContextMissingError,
     ContextTamperedError,
-    PolicyTamperedError,
-    PolicyViolationError,
     UnsafeExpressionError,
 )
 from zenith.core.rate_limit import VelocityCircuitBreaker
@@ -41,7 +38,7 @@ class PolicyEngine:
         require_context: bool = False,
     ) -> EvaluationResult:
         """Run full evaluation pipeline on proposed tool call.
-        
+
         Args:
             tool_name: The name of the tool to be called.
             args: The dictionary of arguments passed to the tool.
@@ -82,6 +79,8 @@ class PolicyEngine:
             metadata=result.metadata,
             category=category,
             metric_value=metric_value,
+            policy_id=self.policy.policy_id,
+            policy_sha256=self.policy.policy_sha256,
         )
 
         return result
@@ -123,19 +122,29 @@ class PolicyEngine:
         if self.policy.builtin_shields:
             threat = self.threat_shield.inspect_arguments(args)
             if threat:
+                fp = keyed_fingerprint(threat.matched_value)
+                meta: Dict[str, Any] = {
+                    "threat_category": threat.category,
+                    "field_path": threat.field_path,
+                }
+                if fp:
+                    meta["matched_fingerprint"] = fp
                 return EvaluationResult(
                     decision=Decision.BLOCK,
                     rule_id="builtin-threat-shield",
                     reason=f"Autonomous Threat Shield violation ({threat.category}): {threat.description}",
                     risk_level=RiskLevel.CRITICAL,
-                    metadata={"threat_category": threat.category, "matched_value": threat.matched_value},
+                    metadata=meta,
                 )
 
         # 3. Tool policy lookup
         if tool_name not in self.policy.tools:
             return EvaluationResult(
                 decision=self.policy.default_action,
-                reason=f"Tool '{tool_name}' is not registered in policy '{self.policy.policy_id}'. Default action applied.",
+                reason=(
+                    f"Tool '{tool_name}' is not registered in policy '{self.policy.policy_id}'. "
+                    "Default action applied."
+                ),
                 risk_level=RiskLevel.MEDIUM,
             )
 
@@ -186,7 +195,10 @@ class PolicyEngine:
         if had_explicit_permission_rule:
             return EvaluationResult(
                 decision=self.policy.default_action,
-                reason=f"Action '{tool_name}' did not match any authorized permission rules. Default action '{self.policy.default_action.value}' applied.",
+                reason=(
+                    f"Action '{tool_name}' did not match any authorized permission rules. "
+                    f"Default action '{self.policy.default_action.value}' applied."
+                ),
                 risk_level=RiskLevel.MEDIUM,
             )
 

@@ -34,12 +34,15 @@ def test_redact_sensitive_values():
     assert sanitized["nested"]["normal_field"] == "hello"
     assert sanitized["item_list"][1]["public_id"] == 99
 
-    # Sensitive fields must be replaced with SHA-256 fingerprint markers
-    assert sanitized["api_key"].startswith("[REDACTED:sha256=")
+    # Sensitive fields must be replaced with [REDACTED] (unkeyed) or [REDACTED:hmac=...] (keyed)
+    assert sanitized["api_key"] == "[REDACTED]"
     assert "sk-1234" not in sanitized["api_key"]
-    assert sanitized["password"].startswith("[REDACTED:sha256=")
-    assert sanitized["nested"]["credit_card"].startswith("[REDACTED:sha256=")
-    assert sanitized["item_list"][0]["auth_token"].startswith("[REDACTED:sha256=")
+    assert sanitized["password"] == "[REDACTED]"
+    assert sanitized["nested"]["credit_card"] == "[REDACTED]"
+    assert sanitized["item_list"][0]["auth_token"] == "[REDACTED]"
+
+    keyed = redact_sensitive_values(raw_args, key="test-key")
+    assert keyed["api_key"].startswith("[REDACTED:hmac=")
 
 
 def test_audit_logger_writes_jsonl():
@@ -70,7 +73,7 @@ def test_audit_logger_writes_jsonl():
         assert entry["task_id"] == "task_abc"
         assert entry["latency_us"] == 24.5
         assert entry["args"]["amount"] == 100
-        assert entry["args"]["secret_key"].startswith("[REDACTED:sha256=")
+        assert entry["args"]["secret_key"] == "[REDACTED]"
         assert "timestamp" in entry
         assert "event_id" in entry
     finally:
@@ -116,7 +119,7 @@ tools:
 
         assert len(lines) == 2
         assert lines[0]["decision"] == "ALLOW"
-        assert lines[0]["args"]["password"].startswith("[REDACTED:sha256=")
+        assert lines[0]["args"]["password"] == "[REDACTED]"
         assert lines[1]["decision"] == "BLOCK"
         assert lines[1]["latency_us"] > 0
     finally:

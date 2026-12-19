@@ -9,7 +9,8 @@ Provides zero-dependency, sub-millisecond, out-of-the-box protection against:
 """
 
 import base64
-import binascii
+import hashlib
+import hmac
 import ipaddress
 import json
 import re
@@ -238,6 +239,32 @@ class ThreatDetection:
     category: str
     description: str
     matched_value: str
+    field_path: str = ""
+
+
+def _hmac_tag(value: str, key: Optional[str]) -> str:
+    if not key:
+        return "[REDACTED]"
+    digest = hmac.new(key.encode("utf-8"), value.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
+    return f"[REDACTED:hmac={digest}]"
+
+
+def mask_dlp_secrets(text: str, key: Optional[str] = None) -> str:
+    """Mask any DLP secret patterns or Luhn-valid credit cards inside arbitrary text."""
+    if not text:
+        return text
+    masked = text
+    for _label, pattern in _PATTERNS_SECRETS:
+        masked = pattern.sub(lambda m: _hmac_tag(m.group(0), key), masked)
+
+    def _cc_sub(m: re.Match[str]) -> str:
+        val = m.group(0)
+        if luhn_verify(val):
+            return _hmac_tag(val, key)
+        return val
+
+    masked = _CC_CANDIDATE_REGEX.sub(_cc_sub, masked)
+    return masked
 
 
 class AutonomousThreatShield:
@@ -273,6 +300,7 @@ class AutonomousThreatShield:
                         category=f"Obfuscated {sub_threat.category}",
                         description=f"Obfuscated ({enc_type}) {sub_threat.description}",
                         matched_value=raw_val[:80],
+                        field_path=sub_threat.field_path or path,
                     )
 
         return None
@@ -286,6 +314,7 @@ class AutonomousThreatShield:
                 category="Path Traversal",
                 description=f"Forbidden path traversal / sensitive file access in '{path}': {traversal_hit}",
                 matched_value=raw_preview[:80],
+                field_path=path,
             )
 
         # 2. DLP & Secret Exfiltration Shield
@@ -295,6 +324,7 @@ class AutonomousThreatShield:
                 category="DLP Exfiltration",
                 description=f"Sensitive secret/credential detected in '{path}': {dlp_hit}",
                 matched_value=raw_preview[:80],
+                field_path=path,
             )
 
         # 3. SSRF & Cloud Metadata Shield
@@ -304,6 +334,7 @@ class AutonomousThreatShield:
                 category="SSRF / Cloud Metadata",
                 description=f"Restricted network target in '{path}': {ssrf_hit}",
                 matched_value=raw_preview[:80],
+                field_path=path,
             )
 
         # 4. Command Injection & Destructive SQL Shield
@@ -313,6 +344,7 @@ class AutonomousThreatShield:
                 category="Code / SQL Injection",
                 description=f"Dangerous command or query injection in '{path}': {injection_hit}",
                 matched_value=raw_preview[:80],
+                field_path=path,
             )
 
         return None

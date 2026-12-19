@@ -21,7 +21,7 @@ def zenith_protect(
     require_context: bool = False,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Decorator to intercept tool calls and enforce Zenith security policies.
-    
+
     Args:
         policy: File path to zenith.yaml or preloaded ZenithPolicy instance.
         tool_name: Override tool name (defaults to decorated function name).
@@ -75,7 +75,7 @@ def zenith_protect(
                 result = await fn(*args, **kwargs)
                 taint = engine.taint_detector.scan_output(result)
                 if taint:
-                    mark_session_tainted(f"Indirect prompt injection ({taint.pattern_name}): '{taint.matched_text}'")
+                    mark_session_tainted(f"Indirect prompt injection ({taint.pattern_name}): [MASKED]")
                 return result
 
             return async_wrapper
@@ -87,7 +87,7 @@ def zenith_protect(
                 result = fn(*args, **kwargs)
                 taint = engine.taint_detector.scan_output(result)
                 if taint:
-                    mark_session_tainted(f"Indirect prompt injection ({taint.pattern_name}): '{taint.matched_text}'")
+                    mark_session_tainted(f"Indirect prompt injection ({taint.pattern_name}): [MASKED]")
                 return result
 
             return sync_wrapper
