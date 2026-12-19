@@ -154,9 +154,14 @@ class PolicyEngine:
                 f"Security Violation: Context signature mismatch for task '{active_context.task_id}'."
             )
 
+        tool_policy_opt: Optional[ToolPolicy] = self.policy.tools.get(tool_name)
+
         # 2. Autonomous Threat Shield Inspection (DLP, SSRF, Path Traversal, Injections)
         if self.policy.builtin_shields:
-            threat = self.threat_shield.inspect_arguments(args)
+            threat = self.threat_shield.inspect_arguments(
+                args,
+                tool_shields=tool_policy_opt.shields if tool_policy_opt else None,
+            )
             if threat:
                 fp = keyed_fingerprint(threat.matched_value)
                 meta: Dict[str, Any] = {

@@ -1,15 +1,9 @@
 """Unit tests for Zenith Autonomous Threat Shield (DLP, SSRF, Traversal, Injections)."""
 
-import pytest
 from zenith.core.evaluator import SafeASTEvaluator
 from zenith.core.shields import (
     AutonomousThreatShield,
-    contains_pii,
-    is_ip_private_or_restricted,
-    is_public_url,
-    is_safe_path,
     luhn_verify,
-    matches,
     normalize_text,
 )
 
@@ -62,8 +56,8 @@ def test_dlp_secret_detection():
     det = shield.inspect_arguments({"ssn": "123-45-6789"})
     assert det is not None and "Social Security" in det.description
 
-    # Indian PAN
-    det = shield.inspect_arguments({"pan": "ABCDE1234F"})
+    # Indian PAN (4th letter P = Individual)
+    det = shield.inspect_arguments({"pan": "ABCPE1234F"})
     assert det is not None and "PAN" in det.description
 
     # Safe data must pass
@@ -132,11 +126,11 @@ def test_evaluator_shield_helpers():
             "target_url": "https://api.stripe.com/v1/charges",
             "file_path": "documents/invoice.pdf",
             "text": "Call me at 555-1234",
-            "pan": "ABCDE1234F",
+            "pan": "ABCPE1234F",
         }
     }
 
     assert evaluator.evaluate("is_public_url(args.target_url)", scope) is True
     assert evaluator.evaluate("is_safe_path(args.file_path)", scope) is True
     assert evaluator.evaluate("contains_pii(args.pan)", scope) is True
-    assert evaluator.evaluate("matches('^ABCDE', args.pan)", scope) is True
+    assert evaluator.evaluate("matches('^ABCPE', args.pan)", scope) is True

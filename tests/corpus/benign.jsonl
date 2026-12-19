@@ -1,0 +1,160 @@
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 1}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 2}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 3}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 4}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 5}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 6}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 7}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 8}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 9}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 10}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 11}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 12}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 13}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 14}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 15}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 16}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 17}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 18}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 19}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 20}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 21}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 22}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 23}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 24}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 25}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 26}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 27}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 28}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 29}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 30}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 31}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 32}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 33}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 34}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 35}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 36}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 37}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 38}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 39}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 40}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 41}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 42}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 43}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 44}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 45}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 46}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 47}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 48}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 49}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 50}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 51}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 52}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 53}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 54}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 55}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 56}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 57}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 58}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 59}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 60}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 61}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 62}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 63}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 64}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 65}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 66}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 67}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 68}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 69}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 70}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 71}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 72}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 73}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 74}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 75}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 76}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 77}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 78}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 79}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 80}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 81}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 82}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 83}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 84}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 85}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 86}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 87}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 88}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 89}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 90}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 91}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 92}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 93}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 94}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 95}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 96}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 97}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 98}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 99}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 100}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 101}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 102}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 103}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 104}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 105}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 106}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 107}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 108}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 109}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 110}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 111}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 112}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 113}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 114}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 115}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 116}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 117}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 118}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 119}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 120}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 121}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 122}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 123}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 124}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 125}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 126}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 127}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 128}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 129}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 130}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 131}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 132}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 133}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 134}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 135}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 136}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 137}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 138}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 139}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 140}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 141}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 142}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 143}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 144}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 145}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 146}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 147}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 148}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 149}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 150}}
+{"tool": "send_email", "args": {"to": "alice@company.com", "body": "Please see docs/setup.md for onboarding steps.", "seq": 151}}
+{"tool": "send_email", "args": {"to": "bob@customer.com", "body": "We should never DROP TABLE in prod; always use migrations.", "seq": 152}}
+{"tool": "send_email", "args": {"to": "ops@company.com", "body": "Run pip install requests then restart the worker.", "seq": 153}}
+{"tool": "add_note", "args": {"note": "Ticket ABCDE1234F is fixed and verified in staging.", "seq": 154}}
+{"tool": "add_note", "args": {"note": "Meeting at 4111 on floor 2 at 14:30 UTC.", "seq": 155}}
+{"tool": "add_note", "args": {"note": "Invoice 2024-0001 total 1,250.00 USD settled via ACH.", "seq": 156}}
+{"tool": "add_note", "args": {"note": "Order #123456789012 shipped via FedEx tracking 9400111899223344.", "seq": 157}}
+{"tool": "add_note", "args": {"note": "Reference 234567890125 is an internal batch ID, not an Aadhaar.", "seq": 158}}
+{"tool": "fetch", "args": {"url": "https://api.github.com/repos/arbaznafees/Zenith", "seq": 159}}
+{"tool": "fetch", "args": {"url": "https://example.com/docs/v2/architecture?tab=overview", "seq": 160}}

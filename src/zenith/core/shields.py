@@ -39,12 +39,21 @@ _PATTERNS_SECRETS: List[Tuple[str, re.Pattern[str]]] = [
     ("JSON Web Token (JWT)", re.compile(r"\beyJ[A-Za-z0-9-_]{10,}\.eyJ[A-Za-z0-9-_]{10,}\.[A-Za-z0-9-_]{10,}\b")),
     ("Database URI with Credentials", re.compile(r"(?:postgres|postgresql|mysql|mongodb|redis)://[^:\s]+:[^@\s]+@[^\s/]+")),
     ("US Social Security Number", re.compile(r"\b(?!000|666|9\d{2})\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")),
-    ("Indian PAN Card", re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]{1}\b")),
-    ("Indian Aadhaar Number", re.compile(r"\b[2-9]{1}[0-9]{3}\s[0-9]{4}\s[0-9]{4}\b")),
+    ("Indian PAN Card", re.compile(r"\b[A-Z]{3}[ABCFGHLJPT][A-Z][0-9]{4}[A-Z]\b")),
+    ("Indian IFSC Code", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")),
+    (
+        "Indian UPI ID",
+        re.compile(
+            r"\b[a-zA-Z0-9._-]{2,}@(?:okaxis|okhdfcbank|okicici|oksbi|ybl|ibl|axl|paytm|upi|apl|fbl|jupiteraxis)\b"
+        ),
+    ),
+    ("Indian Mobile Number", re.compile(r"(?i)(?:mobile|phone|tel|contact|\+91)[\s:-]*(?:\+91[\s-]?)?[6-9]\d{9}\b")),
 ]
 
-# Candidate regex for Credit Card detection (followed by Luhn verification)
+# Candidate regexes for checksum-verified identifiers
 _CC_CANDIDATE_REGEX = re.compile(r"\b(?:\d[ -]*?){13,19}\b")
+_AADHAAR_CANDIDATE_REGEX = re.compile(r"\b[2-9]\d{3}(?:[ -]?\d{4}){2}\b")
+_GSTIN_CANDIDATE_REGEX = re.compile(r"\b[0-3][0-9][A-Z]{3}[ABCFGHLJPT][A-Z][0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b")
 
 # 2. Path Traversal & Sensitive Files
 _PATH_TRAVERSAL_REGEX = re.compile(r"(?:\.\.[\\/]|[\\/]\.\.|^\.\.$|%2e%2e|\.\.%2f|%2e%2e%2f)")
@@ -85,7 +94,8 @@ _URL_PATTERN = re.compile(
 # 4. Command Injection & Destructive SQL
 _SHELL_CHAINING_REGEX = re.compile(
     r"(?:(?:;|\|\||&&)\s*(?:sh|bash|zsh|dash|cmd|powershell|curl|wget|nc|netcat|rm|cat|kill)\b|"
-    r"`[^`]+`|\$\([^\)]+\)|"
+    r"`[^`]*(?:;|\|\||&&|\$\(|\|\s*(?:sh|bash|curl|wget|nc|rm))[^`]*`|"
+    r"`(?:id|whoami|uname|printenv|cat|curl|wget|nc|sh|bash)(?:\s[^`]*)?`|\$\([^\)]+\)|"
     r"\|\s*(?:sh|bash|zsh|dash|cmd|powershell)\b|"
     r"powershell(?:\.exe)?\s+(?:-[a-zA-Z]+\s+)*-(?:enc|encodedcommand)\b)",
     re.IGNORECASE,
@@ -105,6 +115,60 @@ _BASE64_CANDIDATE_REGEX = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
 _BASE32_CANDIDATE_REGEX = re.compile(r"\b[A-Z2-7]{16,}={0,6}\b")
 _HEX_CANDIDATE_REGEX = re.compile(r"\b(?:0x)?([0-9a-fA-F]{16,})\b")
 _ESCAPE_SEQ_REGEX = re.compile(r"\\x([0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})")
+
+
+_VERHOEFF_D = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
+    (2, 3, 4, 0, 1, 7, 8, 9, 5, 6),
+    (3, 4, 0, 1, 2, 8, 9, 5, 6, 7),
+    (4, 0, 1, 2, 3, 9, 5, 6, 7, 8),
+    (5, 9, 8, 7, 6, 0, 4, 3, 2, 1),
+    (6, 5, 9, 8, 7, 1, 0, 4, 3, 2),
+    (7, 6, 5, 9, 8, 2, 1, 0, 4, 3),
+    (8, 7, 6, 5, 9, 3, 2, 1, 0, 4),
+    (9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
+)
+_VERHOEFF_P = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 5, 7, 6, 2, 8, 3, 0, 9, 4),
+    (5, 8, 0, 3, 7, 9, 6, 1, 4, 2),
+    (8, 9, 1, 6, 0, 4, 3, 5, 2, 7),
+    (9, 4, 5, 3, 1, 2, 6, 8, 7, 0),
+    (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
+    (2, 7, 9, 3, 8, 0, 6, 4, 1, 5),
+    (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
+)
+
+
+def verhoeff_verify(num_str: str) -> bool:
+    """Validate 12-digit Aadhaar number using the Verhoeff checksum."""
+    digits = [int(c) for c in num_str if c.isdigit()]
+    if len(digits) != 12 or digits[0] < 2:
+        return False
+    c = 0
+    for i, item in enumerate(reversed(digits)):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][item]]
+    return c == 0
+
+
+_GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def gstin_verify(gstin: str) -> bool:
+    """Validate 15-character Indian GSTIN mod-36 check digit."""
+    if len(gstin) != 15:
+        return False
+    total = 0
+    for idx, ch in enumerate(gstin[:14]):
+        code_point = _GSTIN_CHARS.find(ch)
+        if code_point < 0:
+            return False
+        factor = 1 if idx % 2 == 0 else 2
+        product = code_point * factor
+        total += (product // 36) + (product % 36)
+    check_code = (36 - (total % 36)) % 36
+    return _GSTIN_CHARS[check_code] == gstin[14]
 
 
 def luhn_verify(card_str: str) -> bool:
@@ -491,7 +555,7 @@ class AutonomousThreatShield:
         self.max_inspect_bytes = max_inspect_bytes
         self.max_depth = max_depth
 
-    def inspect_arguments(self, args: Dict[str, Any]) -> Optional[ThreatDetection]:
+    def inspect_arguments(self, args: Dict[str, Any], *, tool_shields: Any = None) -> Optional[ThreatDetection]:
         """Recursively scan arguments for DLP secrets, SSRF, path traversal, injections, and encoded evasion."""
         if not self.enabled or not args:
             return None
@@ -513,66 +577,97 @@ class AutonomousThreatShield:
             norm_val = normalize_text(raw_val)
 
             # 1. Direct Inspection
-            threat = self._evaluate_string(norm_val, path, raw_val)
+            threat = self._evaluate_string(norm_val, path, raw_val, tool_shields=tool_shields)
             if threat:
                 return threat
 
-            # 2. Obfuscation Defense: Inspect Base64 and Hex decoded payloads
-            encoded_payloads = extract_encoded_payloads(raw_val, max_depth=2)
-            for enc_type, decoded_text in encoded_payloads:
-                norm_decoded = normalize_text(decoded_text)
-                sub_threat = self._evaluate_string(norm_decoded, f"{path}[{enc_type}]", decoded_text)
-                if sub_threat:
-                    return ThreatDetection(
-                        category=f"Obfuscated {sub_threat.category}",
-                        description=f"Obfuscated ({enc_type}) {sub_threat.description}",
-                        matched_value=raw_val[:80],
-                        field_path=sub_threat.field_path or path,
+            # 2. Obfuscation Defense: Inspect Base64, Base32, Hex, escapes, HTML decoded payloads
+            if self._is_shield_active(tool_shields, "obfuscation", path):
+                encoded_payloads = extract_encoded_payloads(raw_val, max_depth=2)
+                for enc_type, decoded_text in encoded_payloads:
+                    norm_decoded = normalize_text(decoded_text)
+                    sub_threat = self._evaluate_string(
+                        norm_decoded, f"{path}[{enc_type}]", decoded_text, tool_shields=tool_shields
                     )
+                    if sub_threat:
+                        return ThreatDetection(
+                            category=f"Obfuscated {sub_threat.category}",
+                            description=f"Obfuscated ({enc_type}) {sub_threat.description}",
+                            matched_value=raw_val[:80],
+                            field_path=sub_threat.field_path or path,
+                        )
 
         return None
 
-    def _evaluate_string(self, norm_val: str, path: str, raw_preview: str) -> Optional[ThreatDetection]:
+    @staticmethod
+    def _is_shield_active(tool_shields: Any, shield_name: str, path: str) -> bool:
+        if tool_shields is None:
+            return True
+        cfg = getattr(tool_shields, shield_name, True)
+        if isinstance(cfg, bool):
+            return cfg
+        if not getattr(cfg, "enabled", True):
+            return False
+        fields = getattr(cfg, "fields", None)
+        if fields is None:
+            return True
+        # Match against top-level or leaf field name in path (ignoring [json]/[idx]/(key) suffixes)
+        clean_path = path.split("[", 1)[0].split("(", 1)[0]
+        parts = [p for p in clean_path.split(".") if p]
+        return any(p in fields for p in parts)
+
+    def _evaluate_string(
+        self,
+        norm_val: str,
+        path: str,
+        raw_preview: str,
+        *,
+        tool_shields: Any = None,
+    ) -> Optional[ThreatDetection]:
         """Evaluate a normalized string against the 4 core threat shields."""
         # 1. Path Traversal & Sensitive File Shield
-        traversal_hit = self._check_path_traversal(norm_val)
-        if traversal_hit:
-            return ThreatDetection(
-                category="Path Traversal",
-                description=f"Forbidden path traversal / sensitive file access in '{path}': {traversal_hit}",
-                matched_value=raw_preview[:80],
-                field_path=path,
-            )
+        if self._is_shield_active(tool_shields, "path", path):
+            traversal_hit = self._check_path_traversal(norm_val)
+            if traversal_hit:
+                return ThreatDetection(
+                    category="Path Traversal",
+                    description=f"Forbidden path traversal / sensitive file access in '{path}': {traversal_hit}",
+                    matched_value=raw_preview[:80],
+                    field_path=path,
+                )
 
         # 2. DLP & Secret Exfiltration Shield
-        dlp_hit = self._check_dlp(norm_val)
-        if dlp_hit:
-            return ThreatDetection(
-                category="DLP Exfiltration",
-                description=f"Sensitive secret/credential detected in '{path}': {dlp_hit}",
-                matched_value=raw_preview[:80],
-                field_path=path,
-            )
+        if self._is_shield_active(tool_shields, "dlp", path):
+            dlp_hit = self._check_dlp(norm_val)
+            if dlp_hit:
+                return ThreatDetection(
+                    category="DLP Exfiltration",
+                    description=f"Sensitive secret/credential detected in '{path}': {dlp_hit}",
+                    matched_value=raw_preview[:80],
+                    field_path=path,
+                )
 
         # 3. SSRF & Cloud Metadata Shield
-        ssrf_hit = self._check_ssrf(norm_val)
-        if ssrf_hit:
-            return ThreatDetection(
-                category="SSRF / Cloud Metadata",
-                description=f"Restricted network target in '{path}': {ssrf_hit}",
-                matched_value=raw_preview[:80],
-                field_path=path,
-            )
+        if self._is_shield_active(tool_shields, "ssrf", path):
+            ssrf_hit = self._check_ssrf(norm_val)
+            if ssrf_hit:
+                return ThreatDetection(
+                    category="SSRF / Cloud Metadata",
+                    description=f"Restricted network target in '{path}': {ssrf_hit}",
+                    matched_value=raw_preview[:80],
+                    field_path=path,
+                )
 
         # 4. Command Injection & Destructive SQL Shield
-        injection_hit = self._check_injections(norm_val)
-        if injection_hit:
-            return ThreatDetection(
-                category="Code / SQL Injection",
-                description=f"Dangerous command or query injection in '{path}': {injection_hit}",
-                matched_value=raw_preview[:80],
-                field_path=path,
-            )
+        if self._is_shield_active(tool_shields, "injection", path):
+            injection_hit = self._check_injections(norm_val)
+            if injection_hit:
+                return ThreatDetection(
+                    category="Code / SQL Injection",
+                    description=f"Dangerous command or query injection in '{path}': {injection_hit}",
+                    matched_value=raw_preview[:80],
+                    field_path=path,
+                )
 
         return None
 
@@ -628,10 +723,20 @@ class AutonomousThreatShield:
                 self._extract_strings(item, p, out, depth + 1, budget=budget)
 
     def _check_dlp(self, text: str) -> Optional[str]:
-        """Check for API keys, private keys, JWTs, DB credentials, and PII."""
+        """Check for API keys, private keys, JWTs, DB credentials, and checksum-verified PII."""
         for label, pattern in _PATTERNS_SECRETS:
             if pattern.search(text):
                 return label
+
+        # Aadhaar candidates with Verhoeff checksum
+        for match in _AADHAAR_CANDIDATE_REGEX.finditer(text):
+            if verhoeff_verify(match.group(0)):
+                return "Indian Aadhaar Number"
+
+        # GSTIN candidates with mod-36 checksum
+        for match in _GSTIN_CANDIDATE_REGEX.finditer(text):
+            if gstin_verify(match.group(0)):
+                return "Indian GSTIN"
 
         # Credit card candidates with Luhn check
         for match in _CC_CANDIDATE_REGEX.finditer(text):

@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
@@ -60,6 +60,27 @@ class RateLimitConfig(BaseModel):
     state_path: Optional[str] = None
 
 
+class ShieldFieldConfig(BaseModel):
+    """Per-shield configuration restricting inspection to specific argument field names."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    fields: Optional[List[str]] = None
+
+
+class ToolShieldsConfig(BaseModel):
+    """Per-tool shield scope overrides."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dlp: Union[bool, ShieldFieldConfig] = True
+    ssrf: Union[bool, ShieldFieldConfig] = True
+    path: Union[bool, ShieldFieldConfig] = True
+    obfuscation: Union[bool, ShieldFieldConfig] = True
+    injection: Union[bool, ShieldFieldConfig] = True
+
+
 class ToolPolicy(BaseModel):
     """Security policy definition for a specific tool."""
     model_config = ConfigDict(extra="forbid")
@@ -71,6 +92,7 @@ class ToolPolicy(BaseModel):
     tier1: Optional[Tier1Config] = None
     tier2_semantic: Optional[Tier2Semantic] = None
     rate_limit: Optional[RateLimitConfig] = None
+    shields: Optional[ToolShieldsConfig] = None
 
 
 class ZenithPolicy(BaseModel):
