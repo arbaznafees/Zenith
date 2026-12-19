@@ -1,8 +1,9 @@
 """Core enumerations and data types for Zenith."""
 
 from enum import Enum
-from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 class Decision(str, Enum):
@@ -28,3 +29,5 @@ class EvaluationResult(BaseModel):
     risk_level: RiskLevel = RiskLevel.LOW
     metadata: Dict[str, Any] = Field(default_factory=dict)
     prompt_message: Optional[str] = None
+    trace: List[str] = Field(default_factory=list)
+    _reservation_id: Optional[str] = PrivateAttr(default=None)

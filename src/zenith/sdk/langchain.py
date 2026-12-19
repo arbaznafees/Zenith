@@ -79,6 +79,9 @@ class ZenithLangChainToolWrapper:
                 rule_id=result.rule_id,
                 args=args_dict,
             )
+            self._engine.finalize(
+                result, approved=approved if outcome != "timed_out" else (True if approved else None)
+            )
             self._engine.audit_logger.log_approval_outcome(
                 tool_name=self.name,
                 outcome=outcome,

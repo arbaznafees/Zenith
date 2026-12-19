@@ -69,6 +69,7 @@ def zenith_protect(
                     rule_id=res.rule_id,
                     args=call_args,
                 )
+                engine.finalize(res, approved=approved if outcome != "timed_out" else (True if approved else None))
                 engine.audit_logger.log_approval_outcome(
                     tool_name=target_name,
                     outcome=outcome,

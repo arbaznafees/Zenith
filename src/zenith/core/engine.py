@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 
 from zenith.core.audit import AuditLogger, keyed_fingerprint
 from zenith.core.context import SignedTaskContext, get_current_context
-from zenith.core.evaluator import SafeASTEvaluator, safe_interpolate
+from zenith.core.evaluator import SafeASTEvaluator, is_finite_number, safe_interpolate
 from zenith.core.exceptions import (
     ContextTamperedError,
     UnsafeExpressionError,
@@ -59,6 +59,15 @@ class PolicyEngine:
         )
         latency_us = (time.perf_counter() - t0) * 1_000_000
 
+        # Finalize breaker reservation immediately for terminal decisions (ALLOW / BLOCK)
+        if result._reservation_id is not None:
+            if result.decision == Decision.BLOCK:
+                self.circuit_breaker.finalize(result._reservation_id, approved=False)
+                result._reservation_id = None
+            elif result.decision == Decision.ALLOW:
+                self.circuit_breaker.finalize(result._reservation_id, approved=True)
+                result._reservation_id = None
+
         if self.audit_logger.enabled:
             # Extract tool category and metric value if configured in policy
             tool_policy = self.policy.tools.get(tool_name)
@@ -94,6 +103,12 @@ class PolicyEngine:
             )
 
         return result
+
+    def finalize(self, result: EvaluationResult, approved: Optional[bool]) -> None:
+        """Commit or release a pending circuit-breaker reservation after human approval resolves."""
+        if result._reservation_id is not None:
+            self.circuit_breaker.finalize(result._reservation_id, approved=approved)
+            result._reservation_id = None
 
     def _evaluate_internal(
         self,
@@ -166,18 +181,31 @@ class PolicyEngine:
 
         tool_policy: ToolPolicy = self.policy.tools[tool_name]
 
-        # 4. Velocity & Cumulative Spend Circuit Breaker check
-        if tool_policy.rate_limit is not None:
-            raw_metric = None
-            if tool_policy.value_field and tool_policy.value_field in args:
-                raw_val = args[tool_policy.value_field]
-                if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
-                    raw_metric = float(raw_val)
+        # 3b. Validate value_field if configured (reject non-finite, negative, or boolean values)
+        validated_metric: Optional[float] = None
+        if tool_policy.value_field and tool_policy.value_field in args:
+            raw_val = args[tool_policy.value_field]
+            if not is_finite_number(raw_val) or float(raw_val) < 0:
+                return EvaluationResult(
+                    decision=Decision.BLOCK,
+                    rule_id="invalid-value-field",
+                    reason=(
+                        f"Invalid value for '{tool_policy.value_field}': "
+                        "must be a finite non-negative number."
+                    ),
+                    risk_level=RiskLevel.HIGH,
+                )
+            validated_metric = float(raw_val)
 
-            breaker_err = self.circuit_breaker.check_and_record(
+        # 4. Velocity & Cumulative Spend Circuit Breaker check (reserve-then-commit)
+        reservation_id: Optional[str] = None
+        if tool_policy.rate_limit is not None:
+            breaker_err, reservation_id = self.circuit_breaker.reserve(
                 tool_name=tool_name,
-                metric_value=raw_metric,
+                metric_value=validated_metric,
                 config=tool_policy.rate_limit,
+                agent_id=active_context.agent_id if active_context else None,
+                user_id=active_context.user_id if active_context else None,
             )
             if breaker_err:
                 return EvaluationResult(
@@ -187,6 +215,17 @@ class PolicyEngine:
                     risk_level=RiskLevel.HIGH,
                 )
 
+        res = self._evaluate_post_breaker(tool_name, tool_policy, args, active_context)
+        res._reservation_id = reservation_id
+        return res
+
+    def _evaluate_post_breaker(
+        self,
+        tool_name: str,
+        tool_policy: ToolPolicy,
+        args: Dict[str, Any],
+        active_context: Optional[SignedTaskContext],
+    ) -> EvaluationResult:
         # Scope preparation for expression evaluation
         scope = {
             "args": args,

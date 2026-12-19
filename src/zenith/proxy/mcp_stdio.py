@@ -189,6 +189,9 @@ class MCPStdioProxy:
                 rule_id=result.rule_id,
                 args=tool_args,
             )
+            self.engine.finalize(
+                result, approved=approved if outcome != "timed_out" else (True if approved else None)
+            )
             self.engine.audit_logger.log_approval_outcome(
                 tool_name=tool_name,
                 outcome=outcome,

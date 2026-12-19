@@ -56,6 +56,8 @@ class RateLimitConfig(BaseModel):
 
     max_calls_per_minute: Optional[int] = None
     max_value_per_hour: Optional[float] = None
+    scope: Literal["tool", "agent", "user", "global"] = "tool"
+    state_path: Optional[str] = None
 
 
 class ToolPolicy(BaseModel):
