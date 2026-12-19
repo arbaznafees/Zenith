@@ -30,6 +30,7 @@ class PolicyEngine:
             enabled=policy.builtin_shields,
             resolve_dns=policy.resolve_dns,
             airgapped=policy.airgapped,
+            max_inspect_bytes=policy.max_inspect_bytes,
         )
         self.taint_detector = TaintDetector()
         self.circuit_breaker = VelocityCircuitBreaker()

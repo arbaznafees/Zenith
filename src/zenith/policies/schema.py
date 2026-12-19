@@ -84,6 +84,7 @@ class ZenithPolicy(BaseModel):
     strict_taint_block: bool = False
     airgapped: bool = False
     resolve_dns: bool = False
+    max_inspect_bytes: int = 1_048_576
     require_signed_policy: bool = False
     audit_log: Optional[str] = None
     tools: Dict[str, ToolPolicy] = Field(default_factory=dict)

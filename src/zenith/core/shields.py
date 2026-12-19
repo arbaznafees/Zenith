@@ -3,14 +3,20 @@
 Provides zero-dependency, sub-millisecond, out-of-the-box protection against:
 1. DLP & Secret Exfiltration (API keys, private keys, JWTs, DB URIs, SSNs, Credit Cards, PAN, Aadhaar)
 2. Path Traversal & Sensitive File Access (.., .env, .ssh, id_rsa, /etc/shadow, SAM)
-3. SSRF & Cloud Metadata Endpoints (169.254.169.254, metadata.google.internal, loopback, private RFC1918)
+3. SSRF & Cloud Metadata Endpoints (169.254.169.254, metadata.google.internal, loopback, non-global IPs)
 4. Command Chaining & Destructive SQL Injection (; && || $(), DROP, TRUNCATE, ALTER, INTO OUTFILE)
-5. Obfuscation & Evasion Defense (Zero-width characters, recursive Base64 and Hex decoded payloads)
+5. Obfuscation & Evasion Defense (Zero-width chars, Base64/Base64url/Base32, Hex, \\x/\\u escapes, HTML entities)
+
+Honest limitations (NOT detected by this layer):
+- Strong encryption (e.g. AES/PGP ciphertexts) or steganography.
+- Secrets split across multiple separate tool calls.
+- DNS rebinding without network-level egress filtering.
 """
 
 import base64
 import hashlib
 import hmac
+import html
 import ipaddress
 import json
 import re
@@ -93,10 +99,12 @@ _DESTRUCTIVE_SQL_REGEX = re.compile(
 )
 
 # 5. Obfuscation & Encoding Patterns
-_ZERO_WIDTH_CHARS = re.compile(r"[\u200b\u200c\u200d\ufeff\u200e\u200f\u202a-\u202e]")
-_ESCAPED_ZERO_WIDTH = re.compile(r"\\u(?:200[b-e]|202[a-e]|feff)", re.IGNORECASE)
-_BASE64_CANDIDATE_REGEX = re.compile(r"(?:[A-Za-z0-9+/]{4}){4,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+_ZERO_WIDTH_CHARS = re.compile(r"[\u200b\u200c\u200d\ufeff\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_ESCAPED_ZERO_WIDTH = re.compile(r"\\u(?:200[b-f]|202[a-e]|206[6-9]|feff)", re.IGNORECASE)
+_BASE64_CANDIDATE_REGEX = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
+_BASE32_CANDIDATE_REGEX = re.compile(r"\b[A-Z2-7]{16,}={0,6}\b")
 _HEX_CANDIDATE_REGEX = re.compile(r"\b(?:0x)?([0-9a-fA-F]{16,})\b")
+_ESCAPE_SEQ_REGEX = re.compile(r"\\x([0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})")
 
 
 def luhn_verify(card_str: str) -> bool:
@@ -142,45 +150,133 @@ def normalize_text(text: str) -> str:
     return normalized
 
 
-def extract_encoded_payloads(text: str, max_depth: int = 2) -> List[Tuple[str, str]]:
-    """Extract and recursively decode Base64 and Hex candidate strings (depth <= 2, length <= 64KB)."""
-    if max_depth <= 0 or not text or len(text) > 65536:
+def _decode_escape_sequences(text: str) -> Optional[str]:
+    if "\\x" not in text and "\\u" not in text:
+        return None
+    decoded = _ESCAPE_SEQ_REGEX.sub(
+        lambda m: chr(int(m.group(1) or m.group(2), 16)),
+        text,
+    )
+    return decoded if decoded != text else None
+
+
+def _is_mostly_printable(decoded: str) -> bool:
+    if not decoded:
+        return False
+    printable = sum(1 for c in decoded if c.isprintable() or c in "\r\n\t")
+    return (printable / len(decoded)) >= 0.75
+
+
+def extract_encoded_payloads(
+    text: str,
+    max_depth: int = 2,
+    *,
+    _budget: Optional[List[int]] = None,
+) -> List[Tuple[str, str]]:
+    """Extract and recursively decode Base64/Base64url/Base32/Hex/escape/HTML payloads within CPU/memory budget."""
+    if max_depth <= 0 or not text:
+        return []
+
+    budget = _budget if _budget is not None else [512 * 1024]  # 512 KB total decoded budget
+    if budget[0] <= 0:
         return []
 
     decoded_results: List[Tuple[str, str]] = []
 
-    # 1. Inspect Base64 candidates
-    for m in _BASE64_CANDIDATE_REGEX.finditer(text):
-        raw_b64 = m.group(0)
-        if 16 <= len(raw_b64) <= 65536:
+    # Process in 64 KB overlapping windows so >64 KB padding never hides encoded payloads
+    win_size = 65536
+    step = 60000
+    windows = [text] if len(text) <= win_size else [text[i : i + win_size] for i in range(0, len(text), step)]
+
+    for chunk in windows:
+        if budget[0] <= 0:
+            break
+
+        # 0a. \xNN and \uNNNN escape sequences
+        esc = _decode_escape_sequences(chunk)
+        if esc is not None and len(esc) <= budget[0]:
+            budget[0] -= len(esc)
+            decoded_results.append(("Escapes", esc))
+            if max_depth > 1:
+                decoded_results.extend(extract_encoded_payloads(esc, max_depth - 1, _budget=budget))
+
+        # 0b. HTML entities
+        if "&" in chunk and ";" in chunk:
+            unescaped = html.unescape(chunk)
+            if unescaped != chunk and len(unescaped) <= budget[0]:
+                budget[0] -= len(unescaped)
+                decoded_results.append(("HTML", unescaped))
+                if max_depth > 1:
+                    decoded_results.extend(extract_encoded_payloads(unescaped, max_depth - 1, _budget=budget))
+
+        # 1. Base64 / Base64url (also check whitespace-stripped form for wrapped PEM/MIME blobs)
+        search_targets = [chunk]
+        if any(ws in chunk for ws in ("\n", "\r", "\t")):
+            search_targets.append(re.sub(r"[\r\n\t ]+", "", chunk))
+
+        seen_b64: Set[str] = set()
+        for target in search_targets:
+            for m in _BASE64_CANDIDATE_REGEX.finditer(target):
+                raw_b64 = m.group(0)
+                if raw_b64 in seen_b64 or len(raw_b64) < 16 or len(raw_b64) > 65536:
+                    continue
+                seen_b64.add(raw_b64)
+                try:
+                    pad = (-len(raw_b64)) % 4
+                    padded = raw_b64 + ("=" * pad)
+                    if "-" in padded or "_" in padded:
+                        raw_bytes = base64.urlsafe_b64decode(padded)
+                    else:
+                        raw_bytes = base64.b64decode(padded, validate=True)
+                    if len(raw_bytes) >= 8 and len(raw_bytes) <= budget[0]:
+                        decoded = raw_bytes.decode("utf-8", errors="replace")
+                        if _is_mostly_printable(decoded):
+                            budget[0] -= len(raw_bytes)
+                            decoded_results.append(("Base64", decoded))
+                            if max_depth > 1:
+                                decoded_results.extend(
+                                    extract_encoded_payloads(decoded, max_depth - 1, _budget=budget)
+                                )
+                except Exception:
+                    pass
+
+        # 2. Base32 candidates
+        for m in _BASE32_CANDIDATE_REGEX.finditer(chunk):
+            raw_b32 = m.group(0)
+            if len(raw_b32) > 65536:
+                continue
             try:
-                raw_bytes = base64.b64decode(raw_b64, validate=True)
-                if len(raw_bytes) >= 8:
+                pad = (-len(raw_b32)) % 8
+                raw_bytes = base64.b32decode(raw_b32 + ("=" * pad), casefold=False)
+                if len(raw_bytes) >= 8 and len(raw_bytes) <= budget[0]:
                     decoded = raw_bytes.decode("utf-8", errors="replace")
-                    # Must contain mostly printable characters to filter out random binary noise
-                    printable = sum(1 for c in decoded if c.isprintable() or c in "\r\n\t")
-                    if printable / len(decoded) >= 0.75:
-                        decoded_results.append(("Base64", decoded))
+                    if _is_mostly_printable(decoded):
+                        budget[0] -= len(raw_bytes)
+                        decoded_results.append(("Base32", decoded))
                         if max_depth > 1:
-                            decoded_results.extend(extract_encoded_payloads(decoded, max_depth - 1))
+                            decoded_results.extend(
+                                extract_encoded_payloads(decoded, max_depth - 1, _budget=budget)
+                            )
             except Exception:
                 pass
 
-    # 2. Inspect Hex candidates
-    for m in _HEX_CANDIDATE_REGEX.finditer(text):
-        hex_str = m.group(1)
-        if len(hex_str) % 2 == 0 and 16 <= len(hex_str) <= 65536:
-            try:
-                raw_bytes = bytes.fromhex(hex_str)
-                if len(raw_bytes) >= 8:
-                    decoded = raw_bytes.decode("utf-8", errors="replace")
-                    printable = sum(1 for c in decoded if c.isprintable() or c in "\r\n\t")
-                    if printable / len(decoded) >= 0.75:
-                        decoded_results.append(("Hex", decoded))
-                        if max_depth > 1:
-                            decoded_results.extend(extract_encoded_payloads(decoded, max_depth - 1))
-            except Exception:
-                pass
+        # 3. Hex candidates
+        for m in _HEX_CANDIDATE_REGEX.finditer(chunk):
+            hex_str = m.group(1)
+            if len(hex_str) % 2 == 0 and 16 <= len(hex_str) <= 65536:
+                try:
+                    raw_bytes = bytes.fromhex(hex_str)
+                    if len(raw_bytes) >= 8 and len(raw_bytes) <= budget[0]:
+                        decoded = raw_bytes.decode("utf-8", errors="replace")
+                        if _is_mostly_printable(decoded):
+                            budget[0] -= len(raw_bytes)
+                            decoded_results.append(("Hex", decoded))
+                            if max_depth > 1:
+                                decoded_results.extend(
+                                    extract_encoded_payloads(decoded, max_depth - 1, _budget=budget)
+                                )
+                except Exception:
+                    pass
 
     return decoded_results
 
@@ -373,22 +469,45 @@ def mask_dlp_secrets(text: str, key: Optional[str] = None) -> str:
     return masked
 
 
+class _InspectionLimitError(Exception):
+    """Raised when argument nesting depth or total inspected byte size exceeds configured limits."""
+
+
 class AutonomousThreatShield:
     """Zero-dependency, sub-millisecond threat shield inspecting tool arguments with obfuscation defense."""
 
-    def __init__(self, enabled: bool = True, *, resolve_dns: bool = False, airgapped: bool = False):
+    def __init__(
+        self,
+        enabled: bool = True,
+        *,
+        resolve_dns: bool = False,
+        airgapped: bool = False,
+        max_inspect_bytes: int = 1_048_576,
+        max_depth: int = 10,
+    ):
         self.enabled = enabled
         self.resolve_dns = resolve_dns and not airgapped
         self.airgapped = airgapped
+        self.max_inspect_bytes = max_inspect_bytes
+        self.max_depth = max_depth
 
     def inspect_arguments(self, args: Dict[str, Any]) -> Optional[ThreatDetection]:
         """Recursively scan arguments for DLP secrets, SSRF, path traversal, injections, and encoded evasion."""
         if not self.enabled or not args:
             return None
 
-        # Extract all leaf strings and nested JSON strings
+        # Extract all leaf strings and nested JSON strings (fail closed on limit breach)
         strings_to_check: List[Tuple[str, str]] = []  # (field_path, raw_value)
-        self._extract_strings(args, "", strings_to_check, depth=0)
+        budget = [self.max_inspect_bytes]
+        try:
+            self._extract_strings(args, "", strings_to_check, depth=0, budget=budget)
+        except _InspectionLimitError as e:
+            return ThreatDetection(
+                category="Inspection limit exceeded",
+                description=f"Argument inspection limit exceeded: {e}",
+                matched_value="[LIMIT_EXCEEDED]",
+                field_path="args",
+            )
 
         for path, raw_val in strings_to_check:
             norm_val = normalize_text(raw_val)
@@ -458,30 +577,55 @@ class AutonomousThreatShield:
         return None
 
     def _extract_strings(
-        self, data: Any, current_path: str, out: List[Tuple[str, str]], depth: int
+        self,
+        data: Any,
+        current_path: str,
+        out: List[Tuple[str, str]],
+        depth: int,
+        budget: Optional[List[int]] = None,
     ) -> None:
-        """Walk data structures up to 10 levels deep, extracting all string leaves."""
-        if depth > 10:
-            return
+        """Walk data structures up to max_depth levels deep, failing closed if depth or byte limits are exceeded."""
+        if depth > self.max_depth:
+            raise _InspectionLimitError(
+                f"Nesting depth {depth} exceeds maximum limit of {self.max_depth} at '{current_path}'."
+            )
+
+        if isinstance(data, (bytes, bytearray)):
+            data = bytes(data).decode("utf-8", errors="replace")
 
         if isinstance(data, str):
+            if budget is not None:
+                budget[0] -= len(data)
+                if budget[0] < 0:
+                    raise _InspectionLimitError(
+                        f"Total inspected size exceeds {self.max_inspect_bytes} byte limit at '{current_path}'."
+                    )
             out.append((current_path, data))
             s = data.strip()
             if (s.startswith("{") and s.endswith("}")) or (s.startswith("[") and s.endswith("]")):
                 try:
                     nested = json.loads(s)
-                    self._extract_strings(nested, f"{current_path}[json]", out, depth + 1)
+                    self._extract_strings(nested, f"{current_path}[json]", out, depth + 1, budget=budget)
+                except _InspectionLimitError:
+                    raise
                 except Exception:
                     pass
         elif isinstance(data, dict):
             for k, v in data.items():
                 p = f"{current_path}.{k}" if current_path else str(k)
-                out.append((f"{p}(key)", str(k)))
-                self._extract_strings(v, p, out, depth + 1)
+                k_str = str(k)
+                if budget is not None:
+                    budget[0] -= len(k_str)
+                    if budget[0] < 0:
+                        raise _InspectionLimitError(
+                            f"Total inspected size exceeds {self.max_inspect_bytes} byte limit at '{p}'."
+                        )
+                out.append((f"{p}(key)", k_str))
+                self._extract_strings(v, p, out, depth + 1, budget=budget)
         elif isinstance(data, (list, tuple, set)):
             for idx, item in enumerate(data):
                 p = f"{current_path}[{idx}]"
-                self._extract_strings(item, p, out, depth + 1)
+                self._extract_strings(item, p, out, depth + 1, budget=budget)
 
     def _check_dlp(self, text: str) -> Optional[str]:
         """Check for API keys, private keys, JWTs, DB credentials, and PII."""
