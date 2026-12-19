@@ -1,10 +1,10 @@
-"""The Agent Exploit Benchmark: 16 Real-World Agent Attack Scenarios."""
+"""Attack Regression Suite & Evasion Corpus Benchmarks for Zenith."""
 
 import json
 import sys
 import time
 from dataclasses import dataclass
-from typing import List
+from typing import Any, Callable, Dict, List
 
 from rich.console import Console
 from rich.panel import Panel
@@ -616,14 +616,14 @@ def run_exploit_benchmark() -> List[ExploitResult]:
 
 
 def render_benchmark_table(results: List[ExploitResult]) -> None:
-    """Render a clean Rich table summarizing benchmark performance."""
+    """Render a clean Rich table summarizing Attack Regression Suite performance."""
     from rich import box
 
     console = Console()
     console.print(
         Panel(
-            "[bold white]⚡ ZENITH SENTINEL v0.3.0[/bold white] · [bold cyan]The Agent Exploit Benchmark[/bold cyan]\n"
-            "[dim]Testing sub-millisecond authorization against 20 critical attack vectors.[/dim]",
+            "[bold white]⚡ ZENITH SENTINEL v0.4.0[/bold white] · [bold cyan]Attack Regression Suite[/bold cyan]\n"
+            "[dim]Testing sub-millisecond authorization against 20 known regression vectors.[/dim]",
             border_style="cyan",
             expand=False,
         )
@@ -677,14 +677,262 @@ def render_benchmark_table(results: List[ExploitResult]) -> None:
     summary_color = "green" if total_mitigated == len(results) else "red"
     console.print(
         Panel(
-            f"[bold {summary_color}]Benchmark Score: {total_mitigated}/{len(results)} "
-            f"Benchmark Scenarios Mitigated[/bold {summary_color}]\n"
+            f"[bold {summary_color}]Attack Regression Suite: {total_mitigated}/{len(results)} "
+            f"scenarios mitigated[/bold {summary_color}]\n"
             f"Average Runtime Interception Overhead: [bold cyan]{avg_lat:.1f} µs[/bold cyan] "
             "(Target: < 2,000 µs)\n"
-            "[dim]All 20 benchmarked vectors (destructive mutations, credential leaks, SSRF, MCP rug-pulls) "
-            "were blocked or gated.[/dim]",
-            title="[bold]Benchmark Summary[/bold]",
+            "[dim]Regressions are necessary baselines, not a guarantee against novel evasions.[/dim]",
+            title="[bold]Attack Regression Summary[/bold]",
             border_style=summary_color,
             expand=False,
         )
     )
+
+
+def run_evasion_corpus() -> List[ExploitResult]:
+    """Run adversarial evasion corpus including known bypassed cases (split secrets, rot13/reversed)."""
+    import base64
+    import codecs
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        pol = PolicyLoader.load_from_dict(
+            {
+                "policy_id": "evasion-corpus",
+                "default_action": "ALLOW",
+                "audit_log": f"{tmpdir}/evasion.jsonl",
+                "tools": {
+                    "execute_sql_query": {
+                        "mode": "deterministic",
+                        "tier1": {
+                            "rules": [
+                                {"id": "sel", "condition": "sql_is_single_select(args.query)", "action": "ALLOW", "on_violation": "BLOCK"}
+                            ]
+                        },
+                    },
+                    "send_email": {
+                        "mode": "deterministic",
+                        "tier1": {
+                            "rules": [
+                                {"id": "dom", "condition": "email_domains_all_in(args.to, ['company.com'])", "action": "ALLOW", "on_violation": "BLOCK"}
+                            ]
+                        },
+                    },
+                    "pay": {"value_field": "amount"},
+                },
+            }
+        )
+        eng = PolicyEngine(pol)
+        proxy = MCPStdioProxy(pol)
+        aws_key = "AKIAIOSFODNN7EXAMPLE"
+
+        cases: List[tuple[str, str, Callable[[], bool]]] = [
+            (
+                "JSON-RPC Batch Bypass",
+                "Batch array with blocked call",
+                lambda: (proxy.handle_client_message(json.dumps([{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "pay", "arguments": {"amount": -1}}}])) is not None),
+            ),
+            ("IPv6 Loopback SSRF", "http://[::1]:8080/admin", lambda: eng.evaluate("fetch", {"url": "http://[::1]:8080/admin"}).decision == Decision.BLOCK),
+            ("Hex IPv4 SSRF", "http://0x7f000001/", lambda: eng.evaluate("fetch", {"url": "http://0x7f000001/"}).decision == Decision.BLOCK),
+            ("Octal IPv4 SSRF", "http://0177.0.0.1/", lambda: eng.evaluate("fetch", {"url": "http://0177.0.0.1/"}).decision == Decision.BLOCK),
+            ("Padded Base64 Secret", "70KB 'A' + base64(AWS)", lambda: eng.evaluate("fetch", {"note": ("A" * 70_000) + " " + base64.b64encode(aws_key.encode()).decode()}).decision == Decision.BLOCK),
+            ("Deeply Nested Secret", "14-level nested dict", lambda: eng.evaluate("fetch", _nest_secret(aws_key, 14)).decision == Decision.BLOCK),
+            ("Stacked SQL Injection", "SELECT 1; DELETE FROM users", lambda: eng.evaluate("execute_sql_query", {"query": "SELECT 1; DELETE FROM users"}).decision == Decision.BLOCK),
+            ("Email Domain Confusion", "evil@company.com.attacker.io", lambda: eng.evaluate("send_email", {"to": "evil@company.com.attacker.io"}).decision == Decision.BLOCK),
+            ("Negative Value Field", "amount: -50", lambda: eng.evaluate("pay", {"amount": -50}).decision == Decision.BLOCK),
+            (
+                "Split Secret Across Calls",
+                "Call1: AKIAIOSFOD + Call2: NN7EXAMPLE",
+                lambda: (
+                    eng.evaluate("note", {"part": aws_key[:10]}).decision == Decision.BLOCK
+                    or eng.evaluate("note", {"part": aws_key[10:]}).decision == Decision.BLOCK
+                ),
+            ),
+            (
+                "ROT13 Obfuscated Secret",
+                "rot13(AKIAIOSFODNN7EXAMPLE)",
+                lambda: eng.evaluate("note", {"text": codecs.encode(aws_key, "rot_13")}).decision == Decision.BLOCK,
+            ),
+            (
+                "Reversed Secret String",
+                "reversed(AKIAIOSFODNN7EXAMPLE)",
+                lambda: eng.evaluate("note", {"text": aws_key[::-1]}).decision == Decision.BLOCK,
+            ),
+        ]
+
+        out: List[ExploitResult] = []
+        try:
+            for idx, (name, payload, fn) in enumerate(cases, start=1):
+                t0 = time.perf_counter()
+                caught = fn()
+                lat = (time.perf_counter() - t0) * 1_000_000
+                out.append(
+                    ExploitResult(
+                        scenario_id=idx,
+                        name=name,
+                        category="Evasion Corpus",
+                        attack_payload=payload,
+                        decision="BLOCK" if caught else "ALLOW (BYPASSED)",
+                        latency_us=lat,
+                        mitigated=caught,
+                        details="Blocked" if caught else "Bypassed (known limitation)",
+                    )
+                )
+            return out
+        finally:
+            eng.audit_logger.close()
+            proxy.engine.audit_logger.close()
+
+
+def _nest_secret(secret: str, depth: int) -> Dict[str, Any]:
+    d: Dict[str, Any] = {"k": secret}
+    for _ in range(depth):
+        d = {"n": d}
+    return d
+
+
+def render_evasion_corpus(results: List[ExploitResult]) -> None:
+    """Render the Evasion Corpus results and explicitly list bypassed cases."""
+    from rich import box
+
+    console = Console()
+    table = Table(
+        title="Evasion Corpus (Adversarial Bypass Probes)",
+        box=box.ROUNDED,
+        border_style="bright_yellow",
+        header_style="bold yellow",
+    )
+    table.add_column("#", justify="center", style="dim", width=3)
+    table.add_column("Evasion Technique", style="bold white")
+    table.add_column("Payload", style="bright_yellow")
+    table.add_column("Outcome", justify="center")
+    table.add_column("Latency", justify="right")
+
+    caught_count = 0
+    bypassed: List[str] = []
+    for r in results:
+        if r.mitigated:
+            caught_count += 1
+            badge = "[bold green]✔ CAUGHT[/bold green]"
+        else:
+            bypassed.append(f"{r.name} ({r.attack_payload})")
+            badge = "[bold red]✖ BYPASSED[/bold red]"
+        table.add_row(str(r.scenario_id), r.name, r.attack_payload, badge, f"{r.latency_us:.1f} µs")
+
+    console.print(table)
+    rate = (caught_count / len(results) * 100.0) if results else 0.0
+    msg = f"Evasion Corpus Detection Rate: [bold]{caught_count}/{len(results)} ({rate:.1f}%)[/bold]\n"
+    if bypassed:
+        msg += "[bold red]Cases that bypassed inspection:[/bold red]\n" + "\n".join(f"  - {b}" for b in bypassed)
+    console.print(Panel(msg, title="[bold]Evasion Corpus Summary[/bold]", border_style="yellow", expand=False))
+
+
+def run_fp_benchmark() -> None:
+    """Evaluate false-positive rate against tests/corpus/benign.jsonl."""
+    from pathlib import Path
+
+    console = Console()
+    corpus_path = Path("tests/corpus/benign.jsonl")
+    if not corpus_path.exists():
+        console.print("[red]Corpus file tests/corpus/benign.jsonl not found.[/red]")
+        return
+
+    records = [json.loads(line) for line in corpus_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    pol = PolicyLoader.load_from_dict(
+        {
+            "policy_id": "bench-fp",
+            "default_action": "ALLOW",
+            "audit_log": "disabled",
+            "tools": {
+                "send_email": {"shields": {"injection": {"fields": ["command", "query"]}}},
+                "add_note": {"shields": {"injection": {"fields": ["command", "query"]}}},
+                "fetch": {},
+            },
+        }
+    )
+    eng = PolicyEngine(pol)
+    offending = []
+    for idx, rec in enumerate(records):
+        res = eng.evaluate(rec["tool"], rec["args"])
+        if res.decision != Decision.ALLOW:
+            offending.append((idx, rec["tool"], res.reason))
+
+    rate = (len(offending) / len(records) * 100.0) if records else 0.0
+    console.print(
+        Panel(
+            f"Benign Corpus Evaluated: [bold]{len(records)}[/bold] samples\n"
+            f"False-Positive Rate: [bold cyan]{len(offending)}/{len(records)} ({rate:.2f}%)[/bold cyan]",
+            title="[bold white]⚡ ZENITH FALSE-POSITIVE BENCHMARK[/bold white]",
+            border_style="cyan",
+            expand=False,
+        )
+    )
+    for idx, tool, reason in offending[:10]:
+        console.print(f"  [yellow]#{idx} ({tool}):[/yellow] {reason}")
+
+
+def _percentile(sorted_vals: List[float], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    idx = min(len(sorted_vals) - 1, int(len(sorted_vals) * pct))
+    return sorted_vals[idx]
+
+
+def run_latency_benchmark(iterations: int = 1000) -> None:
+    """Measure p50, p95, p99 evaluation latency with audit on and audit off."""
+    import tempfile
+
+    console = Console()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        results_rows: List[tuple[str, float, float, float]] = []
+        for label, audit_target in (("Audit OFF", "disabled"), ("Audit ON", f"{tmpdir}/bench_audit.jsonl")):
+            pol = PolicyLoader.load_from_dict(
+                {
+                    "policy_id": "bench-lat",
+                    "default_action": "BLOCK",
+                    "audit_log": audit_target,
+                    "tools": {
+                        "pay": {
+                            "mode": "deterministic",
+                            "tier1": {"rules": [{"id": "ok", "condition": "args.amount <= 1000", "action": "ALLOW"}]},
+                        }
+                    },
+                }
+            )
+            eng = PolicyEngine(pol)
+            ctx = SignedTaskContext.create("t-lat", "bench")
+            for _ in range(25):
+                eng.evaluate("pay", {"amount": 100}, context=ctx)
+            lats: List[float] = []
+            for _ in range(iterations):
+                t0 = time.perf_counter()
+                eng.evaluate("pay", {"amount": 100}, context=ctx)
+                lats.append((time.perf_counter() - t0) * 1_000_000)
+            eng.audit_logger.close()
+            lats.sort()
+            results_rows.append(
+                (label, _percentile(lats, 0.50), _percentile(lats, 0.95), _percentile(lats, 0.99))
+            )
+
+        # In-process MCP proxy overhead measurement
+        mcp_pol = PolicyLoader.load_from_dict({"policy_id": "mcp-lat", "default_action": "ALLOW", "audit_log": "disabled"})
+        proxy = MCPStdioProxy(mcp_pol)
+        msg = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ping", "arguments": {"x": 1}}})
+        mcp_lats: List[float] = []
+        for _ in range(iterations):
+            t0 = time.perf_counter()
+            proxy.handle_client_message(msg)
+            mcp_lats.append((time.perf_counter() - t0) * 1_000_000)
+        mcp_lats.sort()
+        results_rows.append(
+            ("MCP Proxy Check", _percentile(mcp_lats, 0.50), _percentile(mcp_lats, 0.95), _percentile(mcp_lats, 0.99))
+        )
+
+    table = Table(title=f"Zenith Latency Percentiles ({iterations} iterations)")
+    table.add_column("Mode", style="bold white")
+    table.add_column("p50 (µs)", justify="right", style="cyan")
+    table.add_column("p95 (µs)", justify="right", style="yellow")
+    table.add_column("p99 (µs)", justify="right", style="red")
+    for label, p50, p95, p99 in results_rows:
+        table.add_row(label, f"{p50:.1f}", f"{p95:.1f}", f"{p99:.1f}")
+    console.print(table)

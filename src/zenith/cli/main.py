@@ -597,11 +597,36 @@ def gateway(
 
 @app.command()
 def benchmark() -> None:
-    """Run The Agent Exploit Benchmark testing 10 real-world agent attack scenarios."""
-    from zenith.cli.benchmark import render_benchmark_table, run_exploit_benchmark
+    """Run the Attack Regression Suite and Evasion Corpus benchmarks."""
+    from zenith.cli.benchmark import (
+        render_benchmark_table,
+        render_evasion_corpus,
+        run_evasion_corpus,
+        run_exploit_benchmark,
+    )
 
     results = run_exploit_benchmark()
     render_benchmark_table(results)
+    evasion_results = run_evasion_corpus()
+    render_evasion_corpus(evasion_results)
+
+
+@app.command("bench-fp")
+def bench_fp() -> None:
+    """Measure false-positive rate against the benign tool-call corpus."""
+    from zenith.cli.benchmark import run_fp_benchmark
+
+    run_fp_benchmark()
+
+
+@app.command("bench-latency")
+def bench_latency(
+    iterations: int = typer.Option(1000, "--iterations", "-n", help="Number of iterations per mode"),
+) -> None:
+    """Measure p50, p95, and p99 latency with audit on/off and MCP proxy overhead."""
+    from zenith.cli.benchmark import run_latency_benchmark
+
+    run_latency_benchmark(iterations=iterations)
 
 
 if __name__ == "__main__":
