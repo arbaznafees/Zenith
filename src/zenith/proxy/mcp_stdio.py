@@ -275,6 +275,11 @@ def run_cli() -> None:
     parser.add_argument("--task-id", default=os.environ.get("ZENITH_TASK_ID"), help="Task ID for session authorization")
     parser.add_argument("--task-goal", default=os.environ.get("ZENITH_TASK_GOAL"), help="Authorized task goal description")
     parser.add_argument("--airgapped", action="store_true", help="Enforce strict air-gapped mode (no outbound LLM calls)")
+    parser.add_argument(
+        "--require-signed",
+        action="store_true",
+        help="Require cryptographic signature verification for the policy file",
+    )
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Downstream MCP server command and arguments")
 
     args = parser.parse_args()
@@ -292,7 +297,7 @@ def run_cli() -> None:
     if args.task_id and args.task_goal:
         default_ctx = SignedTaskContext.create(task_id=args.task_id, goal=args.task_goal, agent_id="mcp_proxy")
 
-    policy = PolicyLoader.load_from_file(args.policy)
+    policy = PolicyLoader.load_from_file(args.policy, require_signed=args.require_signed)
     if args.airgapped:
         policy.airgapped = True
 

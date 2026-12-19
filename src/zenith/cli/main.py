@@ -322,28 +322,61 @@ def report(
 
 
 @app.command()
+def keygen(
+    private_out: str = typer.Option("zenith_private.pem", "--private-out", help="Output path for Ed25519 private key"),
+    public_out: str = typer.Option("zenith_public.pem", "--public-out", help="Output path for Ed25519 public key"),
+) -> None:
+    """Generate an Ed25519 asymmetric keypair for policy signing."""
+    from zenith.policies.loader import generate_ed25519_keypair
+
+    try:
+        priv, pub = generate_ed25519_keypair(private_out, public_out)
+        console.print(
+            Panel(
+                f"[bold green]✔ Ed25519 Keypair Generated[/bold green]\n"
+                f"Private Key (keep secret): [cyan]{priv.resolve()}[/cyan]\n"
+                f"Public Key (distribute to verifiers): [cyan]{pub.resolve()}[/cyan]",
+                title="[bold white]⚡ ZENITH KEYGEN[/bold white]",
+                border_style="green",
+            )
+        )
+    except Exception as e:
+        console.print(f"[bold red]Error generating keypair:[/bold red] {e}")
+        raise typer.Exit(1)
+
+
+@app.command()
 def sign(
     policy: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to policy YAML file to sign"),
     key_env: str = typer.Option("ZENITH_SIGNING_KEY", "--key-env", help="Environment variable containing HMAC key"),
-    key: Optional[str] = typer.Option(None, "--key", "-k", help="Direct HMAC signing key"),
+    key: Optional[str] = typer.Option(None, "--key", "-k", help="Direct HMAC signing key (weaker: shared key)"),
+    private_key: Optional[str] = typer.Option(None, "--private-key", help="Path to Ed25519 private key PEM (recommended)"),
     out: Optional[str] = typer.Option(None, "--out", "-o", help="Custom destination path for signature file"),
 ) -> None:
-    """Cryptographically sign a zenith.yaml policy using HMAC-SHA256."""
+    """Cryptographically sign a zenith.yaml policy using Ed25519 or HMAC-SHA256."""
     import os
     from zenith.policies.loader import sign_policy
+
+    priv_path = private_key or os.environ.get("ZENITH_PRIVATE_KEY")
+    priv_bytes = Path(priv_path).read_bytes() if priv_path else None
     signing_key = key or os.environ.get(key_env)
-    if not signing_key:
-        console.print(f"[bold red]Error:[/bold red] Signing key not found in --key or environment variable '{key_env}'.")
+
+    if priv_bytes is None and not signing_key:
+        console.print(
+            f"[bold red]Error:[/bold red] Provide --private-key (recommended) or HMAC key via --key / '{key_env}'."
+        )
         raise typer.Exit(1)
     try:
-        sig = sign_policy(policy, signing_key, out_sig_path=out)
+        sig = sign_policy(policy, signing_key, out_sig_path=out, private_key_pem=priv_bytes)
         sig_dest = out or (policy + ".sig")
+        alg_label = "Ed25519" if priv_bytes is not None else "HMAC-SHA256 (shared key)"
         console.print(
             Panel(
                 f"[bold green]✔ Policy Cryptographically Signed[/bold green]\n"
                 f"Policy File: [cyan]{Path(policy).resolve()}[/cyan]\n"
                 f"Signature File: [cyan]{Path(sig_dest).resolve()}[/cyan]\n"
-                f"HMAC-SHA256: [bold bright_yellow]{sig[:32]}...{sig[-8:]}[/bold bright_yellow]",
+                f"Algorithm: [cyan]{alg_label}[/cyan]\n"
+                f"Signature: [bold bright_yellow]{sig[:32]}...{sig[-8:]}[/bold bright_yellow]",
                 title="[bold white]⚡ ZENITH GOVERNANCE[/bold white]",
                 border_style="green",
             )
@@ -358,16 +391,22 @@ def verify(
     policy: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to policy YAML file"),
     key_env: str = typer.Option("ZENITH_SIGNING_KEY", "--key-env", help="Environment variable containing HMAC key"),
     key: Optional[str] = typer.Option(None, "--key", "-k", help="Direct HMAC signing key"),
+    public_key: Optional[str] = typer.Option(None, "--public-key", help="Path to Ed25519 public key PEM"),
     sig: Optional[str] = typer.Option(None, "--sig", "-s", help="Path to signature file"),
 ) -> None:
-    """Verify the cryptographic HMAC-SHA256 signature of a zenith.yaml policy."""
+    """Verify the cryptographic Ed25519 or HMAC-SHA256 signature of a zenith.yaml policy."""
     import os
     from zenith.policies.loader import verify_policy_signature
+
+    pub_path = public_key or os.environ.get("ZENITH_PUBLIC_KEY")
+    pub_bytes = Path(pub_path).read_bytes() if pub_path and Path(pub_path).exists() else None
     signing_key = key or os.environ.get(key_env)
-    if not signing_key:
-        console.print(f"[bold red]Error:[/bold red] Signing key not found in --key or environment variable '{key_env}'.")
+    if pub_bytes is None and not signing_key:
+        console.print(
+            f"[bold red]Error:[/bold red] Provide --public-key or HMAC key via --key / '{key_env}'."
+        )
         raise typer.Exit(1)
-    is_valid = verify_policy_signature(policy, signing_key, sig_path=sig)
+    is_valid = verify_policy_signature(policy, signing_key, sig_path=sig, public_key_pem=pub_bytes)
     if is_valid:
         console.print(
             Panel(

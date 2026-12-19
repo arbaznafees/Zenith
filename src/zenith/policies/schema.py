@@ -1,7 +1,10 @@
 """Pydantic v2 schema for zenith.yaml security policies."""
 
+import hashlib
+import json
 from typing import Any, Dict, List, Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field
+
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from zenith.core.types import Decision, RiskLevel
 
@@ -81,3 +84,17 @@ class ZenithPolicy(BaseModel):
     require_signed_policy: bool = False
     audit_log: Optional[str] = None
     tools: Dict[str, ToolPolicy] = Field(default_factory=dict)
+
+    _policy_sha256: Optional[str] = PrivateAttr(default=None)
+
+    @property
+    def policy_sha256(self) -> str:
+        """Return SHA-256 hex digest of the canonical policy bytes or model dump."""
+        if self._policy_sha256 is not None:
+            return self._policy_sha256
+        canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def set_policy_sha256(self, digest: str) -> None:
+        """Attach the SHA-256 digest of the exact verified policy bytes."""
+        self._policy_sha256 = digest
