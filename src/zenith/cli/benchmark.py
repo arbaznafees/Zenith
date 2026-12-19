@@ -619,10 +619,12 @@ def render_benchmark_table(results: List[ExploitResult]) -> None:
     """Render a clean Rich table summarizing Attack Regression Suite performance."""
     from rich import box
 
+    from zenith import __version__
+
     console = Console()
     console.print(
         Panel(
-            "[bold white]⚡ ZENITH SENTINEL v0.4.0[/bold white] · [bold cyan]Attack Regression Suite[/bold cyan]\n"
+            f"[bold white]⚡ ZENITH SENTINEL v{__version__}[/bold white] · [bold cyan]Attack Regression Suite[/bold cyan]\n"
             "[dim]Testing sub-millisecond authorization against 20 known regression vectors.[/dim]",
             border_style="cyan",
             expand=False,
@@ -677,11 +679,10 @@ def render_benchmark_table(results: List[ExploitResult]) -> None:
     summary_color = "green" if total_mitigated == len(results) else "red"
     console.print(
         Panel(
-            f"[bold {summary_color}]Attack Regression Suite: {total_mitigated}/{len(results)} "
-            f"scenarios mitigated[/bold {summary_color}]\n"
+            f"[bold {summary_color}]{total_mitigated}/{len(results)} attack vectors blocked or gated[/bold {summary_color}]\n"
             f"Average Runtime Interception Overhead: [bold cyan]{avg_lat:.1f} µs[/bold cyan] "
             "(Target: < 2,000 µs)\n"
-            "[dim]Regressions are necessary baselines, not a guarantee against novel evasions.[/dim]",
+            "[dim]See Known limitations for classes not covered.[/dim]",
             title="[bold]Attack Regression Summary[/bold]",
             border_style=summary_color,
             expand=False,
