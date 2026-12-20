@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zenith-ai"
-version = "0.4.1"
+version = "0.5.0"
 description = "Developer-first runtime security, privacy gateway & task-bound authorization for AI agents"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -53,6 +53,9 @@ zenith-mcp = "zenith.proxy.mcp_stdio:run_cli"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"zenith.templates" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
