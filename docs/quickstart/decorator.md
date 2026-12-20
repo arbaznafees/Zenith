@@ -14,3 +14,5 @@ with TaskContext(task_id="T-101", goal="Read catalog", allowed_tools=["execute_s
 ```
 
 If an argument triggers a built-in shield (for example `DROP TABLE users;`) or violates a policy rule, `@zenith_protect` raises `PolicyViolationError` before the wrapped function executes.
+
+See the runnable script in `examples/decorator_basic.py`.

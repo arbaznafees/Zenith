@@ -26,3 +26,5 @@ print(resp.choices[0].message.content)
 ```
 
 Before forwarding to `ZENITH_UPSTREAM_URL`, Zenith tokenises/masks PII, blocks `AADHAAR` or `API_SECRET` inputs with HTTP `403`, strips non-allow-listed top-level keys (`user`, `metadata`, etc.), and gates any model-proposed `tool_calls` with `PolicyEngine`.
+
+See `examples/gateway_openai_sdk.py` for the standalone script.

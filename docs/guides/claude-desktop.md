@@ -27,3 +27,5 @@ Wrap any stdio MCP server in `claude_desktop_config.json` with `zenith-mcp` so Z
   }
 }
 ```
+
+A copy of this configuration is also provided in `examples/mcp_claude_desktop.json`.

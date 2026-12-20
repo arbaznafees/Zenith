@@ -88,6 +88,8 @@ Docker usage:
 docker compose -f docker-compose.example.yml up
 ```
 
+Runnable examples: [decorator_basic.py](examples/decorator_basic.py), [privacy_protect.py](examples/privacy_protect.py), [mcp_claude_desktop.json](examples/mcp_claude_desktop.json), and [gateway_openai_sdk.py](examples/gateway_openai_sdk.py).
+
 ## Rolling out safely
 
 Use monitor mode to observe how a policy behaves on real traffic before blocking calls (see [Monitor Mode](docs/concepts/monitor-mode.md)):

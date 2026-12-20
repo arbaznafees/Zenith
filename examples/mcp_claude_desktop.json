@@ -1,0 +1,15 @@
+{
+  "_comment": "Example Claude Desktop mcpServers config wrapping an MCP server with zenith-mcp (untested against the live Claude Desktop GUI). Copy the mcpServers block into claude_desktop_config.json and replace /path/to/... with your local paths.",
+  "mcpServers": {
+    "filesystem": {
+      "command": "zenith-mcp",
+      "args": [
+        "--policy", "/path/to/zenith.yaml",
+        "--require-signed",
+        "--pin-file", "/path/to/zenith_pins.json",
+        "--",
+        "npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/workspace"
+      ]
+    }
+  }
+}

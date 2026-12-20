@@ -22,4 +22,4 @@ print(restored)
 # Email aarav@example.com about order #42
 ```
 
-For persistent encrypted storage, use `EncryptedFileVault(path=..., key=..., ttl_seconds=...)` (requires `zenith-ai[crypto]`). See [Privacy Reference](../privacy.md) for the risk score formula and vault details.
+For persistent encrypted storage, use `EncryptedFileVault(path=..., key=..., ttl_seconds=...)` (requires `zenith-ai[crypto]`). See [Privacy Reference](../privacy.md) for the risk score formula and vault details, and `examples/privacy_protect.py` for a runnable script.
