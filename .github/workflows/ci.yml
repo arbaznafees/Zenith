@@ -51,3 +51,14 @@ jobs:
           PYTHONPATH: src
         run: |
           python -m zenith.cli.main benchmark
+
+  docker-build:
+    name: Docker Image Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker Image (no push)
+        run: |
+          docker build -t zenith-ai:ci .

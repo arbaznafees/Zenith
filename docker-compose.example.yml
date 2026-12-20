@@ -1,0 +1,12 @@
+services:
+  zenith-gateway:
+    build: .
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./config:/config:ro
+    environment:
+      ZENITH_UPSTREAM_URL: "https://api.openai.com/v1"
+      ZENITH_UPSTREAM_API_KEY: "REPLACE_WITH_YOUR_UPSTREAM_API_KEY"
+      ZENITH_MODE: "enforce"
+    restart: unless-stopped
