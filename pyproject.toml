@@ -68,7 +68,7 @@ docs = [
     "mkdocs-material>=9.5.0",
 ]
 all = [
-    "zenith-ai[semantic,crypto,gateway,privacy,dev]",
+    "zenith-ai[semantic,crypto,gateway,privacy]",
 ]
 
 [project.scripts]
