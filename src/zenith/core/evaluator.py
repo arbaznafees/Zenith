@@ -302,7 +302,7 @@ def _compile_safe_expression(expr: str) -> ast.Expression:
     """Parse, validate, and compile an expression to an AST."""
     try:
         tree = ast.parse(expr.strip(), mode="eval")
-    except SyntaxError as e:
+    except (SyntaxError, ValueError) as e:
         raise UnsafeExpressionError(f"Syntax error in policy condition: '{expr}'. Error: {e}") from e
 
     visitor = SafeASTVisitor()

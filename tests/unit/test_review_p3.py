@@ -265,7 +265,10 @@ def test_docs_make_no_absolute_security_claims():
 
 
 def test_version_is_bumped():
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib  # type: ignore[no-redef]
 
     import zenith
 

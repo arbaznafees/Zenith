@@ -311,9 +311,9 @@ def test_encrypted_vault_attack_verification(tmp_path):
         p.start()
     all_pairs = []
     for _ in procs:
-        all_pairs.extend(q.get(timeout=60))
+        all_pairs.extend(q.get(timeout=120))
     for p in procs:
-        p.join(60)
+        p.join(120)
         assert p.exitcode == 0
 
     assert len(all_pairs) == 800

@@ -152,35 +152,47 @@ class EncryptedFileVault:
         return conn
 
     def _init_db(self) -> None:
-        with closing(self._connect()) as conn:
-            conn.execute("PRAGMA journal_mode = WAL")
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS vault_entries (
-                    tenant TEXT NOT NULL,
-                    purpose TEXT NOT NULL,
-                    entity TEXT NOT NULL,
-                    token TEXT NOT NULL,
-                    value_hmac TEXT NOT NULL,
-                    ciphertext BLOB NOT NULL,
-                    expires_at REAL,
-                    PRIMARY KEY (tenant, token)
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS counters (
-                    tenant TEXT NOT NULL,
-                    entity TEXT NOT NULL,
-                    n INTEGER NOT NULL,
-                    PRIMARY KEY (tenant, entity)
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_vault_lookup ON vault_entries(tenant, purpose, entity, value_hmac)"
-            )
+        for attempt in range(25):
+            try:
+                with closing(self._connect()) as conn:
+                    mode_row = conn.execute("PRAGMA journal_mode").fetchone()
+                    if not mode_row or str(mode_row[0]).lower() != "wal":
+                        conn.execute("PRAGMA journal_mode = WAL")
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS vault_entries (
+                            tenant TEXT NOT NULL,
+                            purpose TEXT NOT NULL,
+                            entity TEXT NOT NULL,
+                            token TEXT NOT NULL,
+                            value_hmac TEXT NOT NULL,
+                            ciphertext BLOB NOT NULL,
+                            expires_at REAL,
+                            PRIMARY KEY (tenant, token)
+                        )
+                        """
+                    )
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS counters (
+                            tenant TEXT NOT NULL,
+                            entity TEXT NOT NULL,
+                            n INTEGER NOT NULL,
+                            PRIMARY KEY (tenant, entity)
+                        )
+                        """
+                    )
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_vault_lookup "
+                        "ON vault_entries(tenant, purpose, entity, value_hmac)"
+                    )
+                return
+            except sqlite3.OperationalError as e:
+                msg = str(e).lower()
+                if ("locked" in msg or "busy" in msg) and attempt < 24:
+                    time.sleep(0.02 * (attempt + 1))
+                    continue
+                raise
 
     def _hmac_lookup(self, tenant: str, purpose: str, entity: str, value: str) -> str:
         msg = f"{tenant}\0{purpose}\0{entity}\0{value}".encode("utf-8")
@@ -190,67 +202,85 @@ class EncryptedFileVault:
         """Delete all expired entries from the SQLite vault and return the number of rows removed."""
         now = time.time()
         with self._lock:
-            with closing(self._connect()) as conn:
-                conn.execute("BEGIN IMMEDIATE")
+            for attempt in range(25):
                 try:
-                    cur = conn.execute(
-                        "DELETE FROM vault_entries WHERE expires_at IS NOT NULL AND expires_at <= ?",
-                        (now,),
-                    )
-                    conn.execute("COMMIT")
-                    return int(cur.rowcount or 0)
-                except Exception:
-                    conn.execute("ROLLBACK")
+                    with closing(self._connect()) as conn:
+                        conn.execute("BEGIN IMMEDIATE")
+                        try:
+                            cur = conn.execute(
+                                "DELETE FROM vault_entries WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                                (now,),
+                            )
+                            conn.execute("COMMIT")
+                            return int(cur.rowcount or 0)
+                        except Exception:
+                            conn.execute("ROLLBACK")
+                            raise
+                except sqlite3.OperationalError as e:
+                    msg = str(e).lower()
+                    if ("locked" in msg or "busy" in msg) and attempt < 24:
+                        time.sleep(0.02 * (attempt + 1))
+                        continue
                     raise
+            return 0
 
     def put(self, tenant: str, purpose: str, entity: str, value: str) -> str:
         now = time.time()
         val_hmac = self._hmac_lookup(tenant, purpose, entity, value)
         with self._lock:
-            with closing(self._connect()) as conn:
-                conn.execute("BEGIN IMMEDIATE")
+            for attempt in range(25):
                 try:
-                    conn.execute(
-                        "DELETE FROM vault_entries WHERE expires_at IS NOT NULL AND expires_at <= ?",
-                        (now,),
-                    )
-                    row = conn.execute(
-                        "SELECT token, expires_at FROM vault_entries "
-                        "WHERE tenant = ? AND purpose = ? AND entity = ? AND value_hmac = ?",
-                        (tenant, purpose, entity, val_hmac),
-                    ).fetchone()
-                    if row is not None and (row[1] is None or float(row[1]) > now):
-                        conn.execute("COMMIT")
-                        return str(row[0])
+                    with closing(self._connect()) as conn:
+                        conn.execute("BEGIN IMMEDIATE")
+                        try:
+                            conn.execute(
+                                "DELETE FROM vault_entries WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                                (now,),
+                            )
+                            row = conn.execute(
+                                "SELECT token, expires_at FROM vault_entries "
+                                "WHERE tenant = ? AND purpose = ? AND entity = ? AND value_hmac = ?",
+                                (tenant, purpose, entity, val_hmac),
+                            ).fetchone()
+                            if row is not None and (row[1] is None or float(row[1]) > now):
+                                conn.execute("COMMIT")
+                                return str(row[0])
 
-                    conn.execute(
-                        "INSERT INTO counters (tenant, entity, n) VALUES (?, ?, 0) "
-                        "ON CONFLICT(tenant, entity) DO NOTHING",
-                        (tenant, entity),
-                    )
-                    conn.execute(
-                        "UPDATE counters SET n = n + 1 WHERE tenant = ? AND entity = ?",
-                        (tenant, entity),
-                    )
-                    count_row = conn.execute(
-                        "SELECT n FROM counters WHERE tenant = ? AND entity = ?",
-                        (tenant, entity),
-                    ).fetchone()
-                    next_idx = int(count_row[0]) if count_row else 1
-                    token = f"[{entity}_{next_idx}]"
-                    ciphertext = self._fernet.encrypt(value.encode("utf-8"))
-                    expires_at = (now + self._ttl) if self._ttl is not None else None
-                    conn.execute(
-                        "INSERT INTO vault_entries "
-                        "(tenant, purpose, entity, token, value_hmac, ciphertext, expires_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (tenant, purpose, entity, token, val_hmac, ciphertext, expires_at),
-                    )
-                    conn.execute("COMMIT")
-                    return token
-                except Exception:
-                    conn.execute("ROLLBACK")
+                            conn.execute(
+                                "INSERT INTO counters (tenant, entity, n) VALUES (?, ?, 0) "
+                                "ON CONFLICT(tenant, entity) DO NOTHING",
+                                (tenant, entity),
+                            )
+                            conn.execute(
+                                "UPDATE counters SET n = n + 1 WHERE tenant = ? AND entity = ?",
+                                (tenant, entity),
+                            )
+                            count_row = conn.execute(
+                                "SELECT n FROM counters WHERE tenant = ? AND entity = ?",
+                                (tenant, entity),
+                            ).fetchone()
+                            next_idx = int(count_row[0]) if count_row else 1
+                            token = f"[{entity}_{next_idx}]"
+                            ciphertext = self._fernet.encrypt(value.encode("utf-8"))
+                            expires_at = (now + self._ttl) if self._ttl is not None else None
+                            conn.execute(
+                                "INSERT INTO vault_entries "
+                                "(tenant, purpose, entity, token, value_hmac, ciphertext, expires_at) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                (tenant, purpose, entity, token, val_hmac, ciphertext, expires_at),
+                            )
+                            conn.execute("COMMIT")
+                            return token
+                        except Exception:
+                            conn.execute("ROLLBACK")
+                            raise
+                except sqlite3.OperationalError as e:
+                    msg = str(e).lower()
+                    if ("locked" in msg or "busy" in msg) and attempt < 24:
+                        time.sleep(0.02 * (attempt + 1))
+                        continue
                     raise
+            raise RuntimeError("EncryptedFileVault.put exceeded SQLite lock retry budget")
 
     def get(self, tenant: str, purpose: str, token: str) -> Optional[str]:
         now = time.time()

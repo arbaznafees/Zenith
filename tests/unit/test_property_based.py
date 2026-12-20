@@ -21,6 +21,14 @@ def test_property_evaluator_only_raises_unsafe_or_succeeds(expr):
         pass
 
 
+def test_evaluator_rejects_null_bytes() -> None:
+    try:
+        SafeASTEvaluator.evaluate("\x00", {"args": {}})
+        raise AssertionError("Expected UnsafeExpressionError for null byte")
+    except UnsafeExpressionError:
+        pass
+
+
 @given(st.sampled_from([
     "__import__('os').system('id')",
     "args.__class__.__mro__",
