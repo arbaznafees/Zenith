@@ -432,7 +432,28 @@ def run_doctor(
     else:
         checks.append(DoctorCheck("gateway_upstream", "PASS", f"Upstream URL configured ({upstream_url})"))
 
-    # 12. Optional upstream connectivity check (--check-upstream only)
+    # 12. Remote MCP configuration (optional, via ZENITH_MCP_REMOTE_URL / ZENITH_MCP_REMOTE_HEADER_ENV)
+    remote_url = os.environ.get("ZENITH_MCP_REMOTE_URL", "").strip()
+    remote_hdrs = os.environ.get("ZENITH_MCP_REMOTE_HEADER_ENV", "").strip()
+    if remote_url:
+        from zenith.proxy.mcp_remote import RemoteMCPError, parse_header_env_specs, validate_remote_url
+
+        try:
+            validate_remote_url(remote_url, allow_insecure_localhost=False)
+            if remote_hdrs:
+                parse_header_env_specs([s.strip() for s in remote_hdrs.split(",") if s.strip()])
+            checks.append(DoctorCheck("remote_mcp", "PASS", f"Remote MCP URL and headers valid ({remote_url})"))
+        except RemoteMCPError as exc:
+            checks.append(
+                DoctorCheck(
+                    "remote_mcp",
+                    "FAIL",
+                    str(exc),
+                    "Set ZENITH_MCP_REMOTE_URL to https://... (no user:pass@) and ensure header env vars are set.",
+                )
+            )
+
+    # 13. Optional upstream connectivity check (--check-upstream only)
     if check_upstream:
         try:
             req = urllib.request.Request(upstream_url, method="HEAD")

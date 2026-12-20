@@ -94,9 +94,8 @@ class MCPStdioProxy:
         self.allow_tools: Optional[Set[str]] = set(allow_tools) if allow_tools is not None else None
         self.deny_tools: Set[str] = set(deny_tools) if deny_tools is not None else set()
         self.server_name = server_name
-        self._mcp_server_cfg = (
-            policy.mcp.servers.get(server_name) if getattr(policy, "mcp", None) is not None and policy.mcp else None
-        )
+        mcp_servers = policy.mcp.servers if getattr(policy, "mcp", None) is not None and policy.mcp else {}
+        self._mcp_server_cfg = mcp_servers.get(server_name) or mcp_servers.get("default")
 
         self.taint_state = TaintState()
         self._stdout_lock = threading.Lock()
@@ -115,16 +114,23 @@ class MCPStdioProxy:
             try:
                 loaded = json.loads(self.pin_file.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict):
-                    for k, v in loaded.items():
-                        name_str = str(k)
-                        if isinstance(v, str):
-                            # Backward-compatible load of old string-only pin format
-                            self.tool_fingerprints[name_str] = v
-                        elif isinstance(v, dict):
-                            if "fingerprint" in v:
-                                self.tool_fingerprints[name_str] = str(v["fingerprint"])
-                            if "input_schema_sha256" in v and v["input_schema_sha256"]:
-                                self.tool_schema_pins[name_str] = str(v["input_schema_sha256"])
+                    scope_data: Any
+                    if self.server_name == "default":
+                        scope_data = {k: v for k, v in loaded.items() if k != "__scopes__"}
+                    else:
+                        scopes = loaded.get("__scopes__", {})
+                        scope_data = scopes.get(self.server_name, {}) if isinstance(scopes, dict) else {}
+                    if isinstance(scope_data, dict):
+                        for k, v in scope_data.items():
+                            name_str = str(k)
+                            if isinstance(v, str):
+                                # Backward-compatible load of old string-only pin format
+                                self.tool_fingerprints[name_str] = v
+                            elif isinstance(v, dict):
+                                if "fingerprint" in v:
+                                    self.tool_fingerprints[name_str] = str(v["fingerprint"])
+                                if "input_schema_sha256" in v and v["input_schema_sha256"]:
+                                    self.tool_schema_pins[name_str] = str(v["input_schema_sha256"])
             except Exception as e:
                 sys.stderr.write(f"[zenith-mcp] Warning: failed to load pin file {self.pin_file}: {e}\n")
 
@@ -147,13 +153,35 @@ class MCPStdioProxy:
             return
         try:
             self.pin_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = Path(str(self.pin_file) + ".tmp")
-            payload: Dict[str, Dict[str, str]] = {}
+            existing: Dict[str, Any] = {}
+            if self.pin_file.exists():
+                try:
+                    raw = json.loads(self.pin_file.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        existing = raw
+                except Exception:
+                    existing = {}
+
+            scoped_entries: Dict[str, Dict[str, str]] = {}
             for name, fp in self.tool_fingerprints.items():
                 entry: Dict[str, str] = {"fingerprint": fp}
                 if name in self.tool_schema_pins:
                     entry["input_schema_sha256"] = self.tool_schema_pins[name]
-                payload[name] = entry
+                scoped_entries[name] = entry
+
+            if self.server_name == "default":
+                payload: Dict[str, Any] = dict(scoped_entries)
+                if isinstance(existing.get("__scopes__"), dict):
+                    payload["__scopes__"] = existing["__scopes__"]
+            else:
+                payload = dict(existing)
+                scopes = payload.get("__scopes__")
+                if not isinstance(scopes, dict):
+                    scopes = {}
+                scopes[self.server_name] = scoped_entries
+                payload["__scopes__"] = scopes
+
+            tmp = Path(str(self.pin_file) + ".tmp")
             tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
             os.replace(tmp, self.pin_file)
         except Exception as e:
@@ -598,6 +626,20 @@ def run_cli() -> None:
         choices=["enforce", "monitor"],
         help="Evaluation mode (enforce or monitor). Defaults to ZENITH_MODE/policy.mode/enforce.",
     )
+    parser.add_argument("--remote", default=None, help="Remote MCP Streamable HTTP endpoint URL (https://...)")
+    parser.add_argument(
+        "--remote-header-env",
+        action="append",
+        default=[],
+        help="Repeatable NAME=ENVVAR header passed to remote MCP server (never printed to logs)",
+    )
+    parser.add_argument(
+        "--allow-insecure-localhost",
+        action="store_true",
+        help="Allow plain http:// for localhost/127.0.0.1/::1 remote MCP endpoints",
+    )
+    parser.add_argument("--remote-timeout", type=float, default=30.0, help="Remote HTTP timeout in seconds")
+    parser.add_argument("--remote-max-bytes", type=int, default=10_485_760, help="Max remote HTTP response bytes")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Downstream MCP server command and arguments")
 
     args = parser.parse_args()
@@ -606,10 +648,15 @@ def run_cli() -> None:
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
 
-    if not cmd:
+    if args.remote and cmd:
+        sys.stderr.write("Error: Specify either --remote URL or -- <command>, not both.\n")
+        sys.exit(1)
+
+    if not args.remote and not cmd:
         sys.stderr.write(
-            "Error: No downstream MCP server command provided.\n"
+            "Error: No downstream MCP server command or --remote URL provided.\n"
             "Usage: zenith-mcp --policy zenith.yaml -- <mcp-server-command>\n"
+            "   or: zenith-mcp --policy zenith.yaml --remote https://example.com/mcp\n"
         )
         sys.exit(1)
 
@@ -623,6 +670,39 @@ def run_cli() -> None:
 
     allow_set = {t.strip() for t in args.allow_tools.split(",") if t.strip()} if args.allow_tools else None
     deny_set = {t.strip() for t in args.deny_tools.split(",") if t.strip()} if args.deny_tools else None
+
+    if args.remote:
+        from zenith.proxy.mcp_remote import (
+            RemoteMCPError,
+            RemoteMCPTransport,
+            parse_header_env_specs,
+            run_remote_proxy,
+        )
+
+        try:
+            headers = parse_header_env_specs(args.remote_header_env)
+            transport = RemoteMCPTransport(
+                args.remote,
+                headers=headers,
+                allow_insecure_localhost=args.allow_insecure_localhost,
+                timeout=args.remote_timeout,
+                max_response_bytes=args.remote_max_bytes,
+            )
+        except RemoteMCPError as exc:
+            sys.stderr.write(f"Error: {exc}\n")
+            sys.exit(1)
+
+        proxy = MCPStdioProxy(
+            policy,
+            default_context=default_ctx,
+            pin_file=args.pin_file,
+            allow_tools=allow_set,
+            deny_tools=deny_set,
+            mode=args.mode,
+            server_name=transport.pin_scope,
+        )
+        code = run_remote_proxy(proxy, transport)
+        sys.exit(code)
 
     proxy = MCPStdioProxy(
         policy,
