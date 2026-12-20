@@ -200,3 +200,11 @@
 {"tool": "add_note", "args": {"note": "Part code XYZ-3000003 and SKU 4455667788993 stocked", "seq": 200}}
 {"tool": "add_note", "args": {"note": "Part code XYZ-3000004 and SKU 4455667788994 stocked", "seq": 201}}
 {"tool": "add_note", "args": {"note": "Part code XYZ-3000005 and SKU 4455667788995 stocked", "seq": 202}}
+{"tool": "add_note", "args": {"note": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "seq": 203}}
+{"tool": "fetch", "args": {"url": "https://api.example.com/v2/items?filter=status%3Dactive&sort=desc&page=1", "seq": 204}}
+{"tool": "fetch", "args": {"url": "https://cdn.example.org/assets/logo.svg?v=2026%2E04%2E01", "seq": 205}}
+{"tool": "add_note", "args": {"note": "eyJzdGF0dXMiOiAib2siLCAic2VydmljZSI6ICJjYXRhbG9nIiwgImNvdW50IjogNDJ9", "seq": 206}}
+{"tool": "add_note", "args": {"note": "Price &amp; tax summary: 100 &lt; 200 &amp; verified.", "seq": 207}}
+{"tool": "add_note", "args": {"note": "Привет мир — release notes for v0.11.0", "seq": 208}}
+{"tool": "add_note", "args": {"note": "hex digest 48656c6c6f20776f726c6421206e6f74206120736563726574", "seq": 209}}
+{"tool": "add_note", "args": {"note": "Fullwidth header: Ｒｅｐｏｒｔ ２０２６", "seq": 210}}

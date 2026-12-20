@@ -76,8 +76,8 @@ set ZENITH_MODE=enforce          # POSIX: export ZENITH_MODE=enforce
 Run `zenith benchmark`, `zenith bench-fp`, `zenith bench-latency`, and `zenith bench-gateway` to reproduce locally:
 
 - **Attack Regression Suite:** 20/20 known regression vectors mitigated.
-- **Evasion Corpus:** 10/12 adversarial bypass probes caught (2 known bypasses explicitly reported: ROT13 and reversed strings).
-- **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/202 (`0.00%`) after tuning credit-card IIN prefixes and per-tool `shields.injection.fields` scoping.
+- **Evasion Corpus:** 38/40 adversarial bypass probes caught (2 known bypasses explicitly reported: ROT13 and reversed strings).
+- **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/210 (`0.00%`) after tuning credit-card IIN prefixes and per-tool `shields.injection.fields` scoping.
 - **Latency (`zenith bench-latency`, 1000 iterations):**
   - Audit OFF: p50 `48.3 µs`, p95 `82.4 µs`, p99 `216.2 µs`
   - Audit ON: p50 `1279.7 µs`, p95 `3159.4 µs`, p99 `4678.2 µs`

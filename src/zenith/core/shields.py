@@ -210,6 +210,43 @@ def luhn_verify(card_str: str) -> bool:
     return checksum % 10 == 0
 
 
+_HOMOGLYPH_TABLE = str.maketrans(
+    {
+        # Cyrillic uppercase/lowercase lookalikes
+        "\u0410": "A", "\u0430": "a",  # А, а
+        "\u0412": "B", "\u0432": "b",  # В, в
+        "\u0421": "C", "\u0441": "c",  # С, с
+        "\u0415": "E", "\u0435": "e",  # Е, е
+        "\u041d": "H", "\u043d": "h",  # Н, н
+        "\u0406": "I", "\u0456": "i",  # І, і
+        "\u0408": "J", "\u0458": "j",  # Ј, ј
+        "\u041a": "K", "\u043a": "k",  # К, к
+        "\u041c": "M", "\u043c": "m",  # М, м
+        "\u041e": "O", "\u043e": "o",  # О, о
+        "\u0420": "P", "\u0440": "p",  # Р, р
+        "\u0405": "S", "\u0455": "s",  # Ѕ, ѕ
+        "\u0422": "T", "\u0442": "t",  # Т, т
+        "\u0425": "X", "\u0445": "x",  # Х, х
+        "\u0423": "Y", "\u0443": "y",  # У, у
+        # Greek uppercase/lowercase lookalikes
+        "\u0391": "A", "\u03b1": "a",  # Α, α
+        "\u0392": "B",                  # Β
+        "\u0395": "E", "\u03b5": "e",  # Ε, ε
+        "\u0396": "Z",                  # Ζ
+        "\u0397": "H",                  # Η
+        "\u0399": "I", "\u03b9": "i",  # Ι, ι
+        "\u039a": "K", "\u03ba": "k",  # Κ, κ
+        "\u039c": "M",                  # Μ
+        "\u039d": "N",                  # Ν
+        "\u039f": "O", "\u03bf": "o",  # Ο, ο
+        "\u03a1": "P", "\u03c1": "p",  # Ρ, ρ
+        "\u03a4": "T", "\u03c4": "t",  # Τ, τ
+        "\u03a5": "Y", "\u03c5": "y",  # Υ, υ
+        "\u03a7": "X", "\u03c7": "x",  # Χ, χ
+    }
+)
+
+
 def normalize_text(text: str) -> str:
     """Normalize text against zero-width characters, Unicode homoglyphs, and multi-pass URL encoding."""
     if not isinstance(text, str):
@@ -221,6 +258,8 @@ def normalize_text(text: str) -> str:
 
     # 2. NFKC Unicode normalization (converts fullwidth dots, lookalikes, etc.)
     normalized = unicodedata.normalize("NFKC", normalized)
+    if not normalized.isascii():
+        normalized = normalized.translate(_HOMOGLYPH_TABLE)
 
     # 3. Multi-pass URL decoding (up to 3 iterations to unwrap double-encoding)
     for _ in range(3):

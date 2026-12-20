@@ -14,7 +14,7 @@
 ## 3. Attacker Capabilities Considered
 - Prompt injection inside user prompts, tool outputs, or MCP tool descriptions/schemas.
 - Malicious or compromised MCP server mutating tool schemas mid-session or across restarts (rug-pull).
-- Obfuscated payloads (Base64, Base64url, Base32, Hex, `\x`/`\u` escapes, HTML entities, URL encoding, zero-width/bidi Unicode, >64 KB padding).
+- Obfuscated payloads (Base64, Base64url, Base32, Hex, `\x`/`\u` escapes, HTML entities, URL encoding, zero-width/bidi Unicode, NFKC + Cyrillic/Greek homoglyph folding, >64 KB padding).
 - SSRF via IPv6, IPv4-mapped IPv6, hex/octal/short/integer IPv4, userinfo, and wildcard DNS (`nip.io`, `localtest.me`).
 - Tampering with local `zenith.yaml` or truncating/rewriting `zenith_audit.jsonl`.
 
@@ -28,3 +28,4 @@
 - **Auto-Discovered Public Keys:** When no explicit key is provided, `verify_policy_signature` checks `<policy_dir>/.zenith/keys/public.pem`. Signature verification with an auto-discovered key only protects against modification by someone who cannot write the key directory. Pinning `ZENITH_PUBLIC_KEY` (or storing the verification key outside the policy directory) is the production setting.
 - **Remote MCP Server Trust Surface:** A remote MCP server (`zenith-mcp --remote`) is a larger trust surface than a local stdio child process: TLS terminates at the remote server, Zenith cannot inspect what a remote server sends onward to third parties, and `--remote-header-env` tokens are held in process memory for the lifetime of the proxy.
 - **Card Number Detection Scope:** Luhn-verified card detection is scoped to known IIN prefixes and lengths for Visa, Mastercard, American Express, Discover, Diners Club, JCB, UnionPay, Maestro, and RuPay (`60`, `65`, `81`, `82`, `508`). Unknown or newly allocated IIN ranges are not detected.
+- **Documented Evasion Corpus Misses:** `ROT13`-encoded strings and reversed secret strings are intentionally not decoded by `AutonomousThreatShield` (`38/40` caught in `zenith benchmark`).

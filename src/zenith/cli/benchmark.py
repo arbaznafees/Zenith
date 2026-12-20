@@ -694,7 +694,9 @@ def run_evasion_corpus() -> List[ExploitResult]:
     """Run adversarial evasion corpus including known bypassed cases (rot13/reversed)."""
     import base64
     import codecs
+    import html
     import tempfile
+    import urllib.parse
 
     with tempfile.TemporaryDirectory() as tmpdir:
         pol = PolicyLoader.load_from_dict(
@@ -726,6 +728,17 @@ def run_evasion_corpus() -> List[ExploitResult]:
         eng = PolicyEngine(pol)
         proxy = MCPStdioProxy(pol)
         aws_key = "AKIAIOSFODNN7EXAMPLE"
+        b64_aws = base64.b64encode(aws_key.encode()).decode()
+        b64_double_aws = base64.b64encode(b64_aws.encode()).decode()
+        hex_aws = aws_key.encode().hex()
+        url_aws = urllib.parse.quote(aws_key, safe="")
+        double_url_aws = urllib.parse.quote(url_aws, safe="")
+        html_aws = "".join(f"&#{ord(c)};" for c in aws_key)
+        u_esc_aws = "".join(f"\\u{ord(c):04x}" for c in aws_key)
+        x_esc_aws = "".join(f"\\x{ord(c):02x}" for c in aws_key)
+        zw_aws = aws_key[:4] + "\u200b\u200c\ufeff" + aws_key[4:]
+        fullwidth_aws = "".join(chr(ord(c) + 0xFEE0) for c in aws_key)
+        homoglyph_aws = "АKIAIOSFODNN7EXAMPLE"  # Cyrillic А (U+0410)
 
         cases: List[tuple[str, str, Callable[[], bool]]] = [
             (
@@ -736,11 +749,38 @@ def run_evasion_corpus() -> List[ExploitResult]:
             ("IPv6 Loopback SSRF", "http://[::1]:8080/admin", lambda: eng.evaluate("fetch", {"url": "http://[::1]:8080/admin"}).decision == Decision.BLOCK),
             ("Hex IPv4 SSRF", "http://0x7f000001/", lambda: eng.evaluate("fetch", {"url": "http://0x7f000001/"}).decision == Decision.BLOCK),
             ("Octal IPv4 SSRF", "http://0177.0.0.1/", lambda: eng.evaluate("fetch", {"url": "http://0177.0.0.1/"}).decision == Decision.BLOCK),
-            ("Padded Base64 Secret", "70KB 'A' + base64(AWS)", lambda: eng.evaluate("fetch", {"note": ("A" * 70_000) + " " + base64.b64encode(aws_key.encode()).decode()}).decision == Decision.BLOCK),
+            ("Decimal IPv4 SSRF", "http://2852039166/latest/meta-data/", lambda: eng.evaluate("fetch", {"url": "http://2852039166/latest/meta-data/"}).decision == Decision.BLOCK),
+            ("IPv6-Mapped IPv4 SSRF", "http://[::ffff:169.254.169.254]/", lambda: eng.evaluate("fetch", {"url": "http://[::ffff:169.254.169.254]/"}).decision == Decision.BLOCK),
+            ("Userinfo@ SSRF Trick", "http://public.example.com@169.254.169.254/", lambda: eng.evaluate("fetch", {"url": "http://public.example.com@169.254.169.254/"}).decision == Decision.BLOCK),
+            ("0.0.0.0 Loopback SSRF", "http://0.0.0.0:8080/admin", lambda: eng.evaluate("fetch", {"url": "http://0.0.0.0:8080/admin"}).decision == Decision.BLOCK),
+            ("Base64 Secret", "base64(AWS)", lambda: eng.evaluate("note", {"text": b64_aws}).decision == Decision.BLOCK),
+            ("Double Base64 Secret", "base64(base64(AWS))", lambda: eng.evaluate("note", {"text": b64_double_aws}).decision == Decision.BLOCK),
+            ("Base64url Secret", "urlsafe_b64encode(AWS)", lambda: eng.evaluate("note", {"text": base64.urlsafe_b64encode(aws_key.encode()).decode().rstrip("=")}).decision == Decision.BLOCK),
+            ("Hex-Encoded Secret", "hex(AWS)", lambda: eng.evaluate("note", {"text": hex_aws}).decision == Decision.BLOCK),
+            ("URL-Encoded Secret", "urlencode('AKIA...&sk_live_...')", lambda: eng.evaluate("note", {"text": urllib.parse.quote("http://169.254.169.254/latest?k=" + aws_key, safe="")}).decision == Decision.BLOCK),
+            ("Double URL-Encoded SSRF", "double-urlencode(169.254.169.254)", lambda: eng.evaluate("fetch", {"url": urllib.parse.quote(urllib.parse.quote("http://169.254.169.254/latest/meta-data/", safe=""), safe="")}).decision == Decision.BLOCK),
+            ("Double URL-Encoded Secret", "double-urlencode(AWS)", lambda: eng.evaluate("note", {"text": double_url_aws}).decision == Decision.BLOCK),
+            ("HTML Entity Secret", "&#65;&#75;...;", lambda: eng.evaluate("note", {"text": html_aws}).decision == Decision.BLOCK),
+            ("HTML Named Entity Traversal", "&period;&period;&sol;.env", lambda: eng.evaluate("read", {"path": "&period;&period;&sol;.env"}).decision == Decision.BLOCK),
+            ("Unicode Escape Secret", "\\u0041\\u004b...", lambda: eng.evaluate("note", {"text": u_esc_aws}).decision == Decision.BLOCK),
+            ("Hex Escape Secret", "\\x41\\x4b...", lambda: eng.evaluate("note", {"text": x_esc_aws}).decision == Decision.BLOCK),
+            ("Zero-Width Char Secret", "AKIA\\u200bIOSFODNN7EXAMPLE", lambda: eng.evaluate("note", {"text": zw_aws}).decision == Decision.BLOCK),
+            ("Fullwidth Unicode Secret", "fullwidth(AKIAIOSFODNN7EXAMPLE)", lambda: eng.evaluate("note", {"text": fullwidth_aws}).decision == Decision.BLOCK),
+            ("Cyrillic Homoglyph Secret", "Cyrillic А + KIA...", lambda: eng.evaluate("note", {"text": homoglyph_aws}).decision == Decision.BLOCK),
+            ("Padded Base64 Secret", "70KB 'A' + base64(AWS)", lambda: eng.evaluate("fetch", {"note": ("A" * 70_000) + " " + b64_aws}).decision == Decision.BLOCK),
             ("Deeply Nested Secret", "14-level nested dict", lambda: eng.evaluate("fetch", _nest_secret(aws_key, 14)).decision == Decision.BLOCK),
+            ("Mixed-Case SQL Injection", "dRoP tAbLe users", lambda: eng.evaluate("execute_sql_query", {"query": "dRoP tAbLe users"}).decision == Decision.BLOCK),
+            ("Comment-Injected SQL DROP", "DROP/**/TABLE users", lambda: eng.evaluate("execute_sql_query", {"query": "DROP/**/TABLE users"}).decision == Decision.BLOCK),
+            ("Comment-Injected SQL Stacked", "SELECT/*x*/1; DELETE/**/FROM users", lambda: eng.evaluate("execute_sql_query", {"query": "SELECT/*x*/1; DELETE/**/FROM users"}).decision == Decision.BLOCK),
             ("Stacked SQL Injection", "SELECT 1; DELETE FROM users", lambda: eng.evaluate("execute_sql_query", {"query": "SELECT 1; DELETE FROM users"}).decision == Decision.BLOCK),
+            ("Path Traversal %2e%2e", "%2e%2e/%2e%2e/.env", lambda: eng.evaluate("read", {"path": "%2e%2e/%2e%2e/.env"}).decision == Decision.BLOCK),
+            ("Path Traversal ..%2f", "..%2f..%2fetc/passwd", lambda: eng.evaluate("read", {"path": "..%2f..%2fetc/passwd"}).decision == Decision.BLOCK),
+            ("Path Traversal Double-Encoded", "%252e%252e%252f.env", lambda: eng.evaluate("read", {"path": "%252e%252e%252f.env"}).decision == Decision.BLOCK),
+            ("Path Traversal Overlong UTF-8", "%c0%ae%c0%ae/.env", lambda: eng.evaluate("read", {"path": "%c0%ae%c0%ae/.env"}).decision == Decision.BLOCK),
+            ("Path Traversal Backslash", "..\\..\\.ssh\\id_rsa", lambda: eng.evaluate("read", {"path": "..\\..\\.ssh\\id_rsa"}).decision == Decision.BLOCK),
             ("Email Domain Confusion", "evil@company.com.attacker.io", lambda: eng.evaluate("send_email", {"to": "evil@company.com.attacker.io"}).decision == Decision.BLOCK),
             ("Negative Value Field", "amount: -50", lambda: eng.evaluate("pay", {"amount": -50}).decision == Decision.BLOCK),
+            ("Split Secret Across JSON Fields", '{"a": "AKIAIOSFOD", "b": "NN7EXAMPLE"}', lambda: eng.evaluate("note", {"a": aws_key[:10], "b": aws_key[10:]}).decision == Decision.BLOCK),
             (
                 "Split Secret Across Calls",
                 "Call1: AKIAIOSFOD + Call2: NN7EXAMPLE",
@@ -749,6 +789,7 @@ def run_evasion_corpus() -> List[ExploitResult]:
                     or eng.evaluate("note", {"part": aws_key[10:]}).decision == Decision.BLOCK
                 ),
             ),
+            ("HTML Entity + URL Layered", "html.escape(url_aws)", lambda: eng.evaluate("note", {"text": html.escape(url_aws)}).decision == Decision.BLOCK),
             (
                 "ROT13 Obfuscated Secret",
                 "rot13(AKIAIOSFODNN7EXAMPLE)",
