@@ -66,8 +66,15 @@ def _root_callback(
         callback=_version_callback,
         is_eager=True,
     ),
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Show full Python tracebacks on errors (or set ZENITH_DEBUG=1).",
+    ),
 ) -> None:
     """Zenith CLI."""
+    if debug:
+        os.environ["ZENITH_DEBUG"] = "1"
 
 
 console = Console()
@@ -389,8 +396,7 @@ def test(
         if airgapped:
             policy.airgapped = True
     except Exception as e:
-        console.print(f"[red]Error loading policy:[/red] {e}")
-        raise typer.Exit(1)
+        _exit_with_friendly_error(e)
 
     try:
         parsed_args = json.loads(args_json)
@@ -887,6 +893,29 @@ def demo_privacy() -> None:
     )
 
 
+def _validate_env_mode_cli() -> None:
+    raw = os.environ.get("ZENITH_MODE")
+    if raw is not None and raw.strip() and raw.strip().lower() not in ("enforce", "monitor"):
+        from zenith.core.errors import UserConfigError
+
+        raise UserConfigError(
+            f"Invalid ZENITH_MODE value {raw.strip()!r}.",
+            "Set ZENITH_MODE=enforce or ZENITH_MODE=monitor.",
+        )
+
+
+def _exit_with_friendly_error(exc: BaseException) -> None:
+    from zenith.core.errors import format_friendly_error, is_debug_enabled
+
+    if is_debug_enabled():
+        raise exc
+    cause, fix = format_friendly_error(exc)
+    err_console = Console(stderr=True)
+    err_console.print(f"Error: {cause}", markup=False)
+    err_console.print(f"Fix: {fix}", markup=False)
+    raise typer.Exit(1)
+
+
 @app.command()
 def gateway(
     privacy_policy: str = typer.Option("privacy.yaml", "--privacy-policy", help="Path to privacy.yaml"),
@@ -898,19 +927,56 @@ def gateway(
     ),
 ) -> None:
     """Start the local OpenAI-compatible Zenith Privacy & Action Gateway."""
+    import errno
+    import urllib.parse
+
+    from zenith.core.errors import UserConfigError
+
     try:
-        import uvicorn
-    except ImportError as e:
-        console.print("[bold red]Error:[/bold red] Gateway requires `pip install zenith-ai[gateway]`.")
-        raise typer.Exit(1) from e
+        _validate_env_mode_cli()
+        try:
+            import uvicorn
+        except ImportError as e:
+            raise UserConfigError(
+                "Gateway dependencies are not installed.",
+                'Install them with: pip install "zenith-ai[gateway]"',
+            ) from e
 
-    from zenith.gateway import create_app
-    from zenith.privacy import PrivacyPolicy, Protector
+        upstream_url = os.environ.get("ZENITH_UPSTREAM_URL", "https://api.openai.com/v1").strip()
+        parsed = urllib.parse.urlsplit(upstream_url)
+        upstream_host = (parsed.hostname or "").lower()
+        if parsed.scheme not in ("http", "https") or not upstream_host:
+            raise UserConfigError(
+                "ZENITH_UPSTREAM_URL is missing or invalid.",
+                "Set ZENITH_UPSTREAM_URL to a valid URL (for example https://api.openai.com/v1).",
+            )
+        if upstream_host not in ("localhost", "127.0.0.1", "::1") and not os.environ.get(
+            "ZENITH_UPSTREAM_API_KEY", ""
+        ).strip():
+            raise UserConfigError(
+                f"ZENITH_UPSTREAM_API_KEY is not set for upstream '{upstream_url}'.",
+                "Set ZENITH_UPSTREAM_API_KEY in your environment or .env file.",
+            )
 
-    priv_pol = PrivacyPolicy.from_yaml(privacy_policy)
-    act_pol = PolicyLoader.load_from_file(policy)
-    fastapi_app = create_app(protector=Protector(priv_pol), engine=PolicyEngine(act_pol, mode=mode))
-    uvicorn.run(fastapi_app, host=host, port=port)
+        from zenith.gateway import create_app
+        from zenith.privacy import PrivacyPolicy, Protector
+
+        priv_pol = PrivacyPolicy.from_yaml(privacy_policy)
+        act_pol = PolicyLoader.load_from_file(policy)
+        fastapi_app = create_app(protector=Protector(priv_pol), engine=PolicyEngine(act_pol, mode=mode))
+        try:
+            uvicorn.run(fastapi_app, host=host, port=port)
+        except OSError as exc:
+            if getattr(exc, "errno", None) in (errno.EADDRINUSE, 10048, 98) or "address already in use" in str(exc).lower():
+                raise UserConfigError(
+                    f"Port {port} is already in use on {host}.",
+                    f"Stop the process using port {port} or pass --port <other_port>.",
+                ) from exc
+            raise
+    except typer.Exit:
+        raise
+    except Exception as exc:
+        _exit_with_friendly_error(exc)
 
 
 @app.command("monitor-report")
@@ -1092,7 +1158,21 @@ def bench_latency(
 
 def main() -> None:
     """Console script entry point with explicit prog_name."""
-    app(prog_name="zenith")
+    from zenith.core.errors import format_friendly_error, is_debug_enabled
+
+    try:
+        _validate_env_mode_cli()
+        app(prog_name="zenith")
+    except SystemExit:
+        raise
+    except Exception as exc:
+        if is_debug_enabled():
+            raise
+        cause, fix = format_friendly_error(exc)
+        err_console = Console(stderr=True)
+        err_console.print(f"Error: {cause}", markup=False)
+        err_console.print(f"Fix: {fix}", markup=False)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
