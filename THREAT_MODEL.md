@@ -19,7 +19,7 @@
 - Tampering with local `zenith.yaml` or truncating/rewriting `zenith_audit.jsonl`.
 
 ## 4. What Zenith Does NOT Protect Against (Explicit Out-of-Scope Limits)
-- **Compromised Host / Root Access:** An attacker with code execution or root/admin access in the Zenith process can bypass in-process decorators, read `InMemoryVault` memory, or tamper with local `.state`/audit files unless anchored externally.
+- **Compromised Host / Root Access:** An attacker with code execution or root/admin access in the Zenith process can bypass in-process decorators, read `InMemoryVault` memory, or tamper with local `.state`/audit files unless anchored externally. In local approval `queue` mode, anyone who can write to the approvals directory and read the signing key can forge approvals.
 - **Strong Encryption / Steganography:** Arbitrary encrypted or steganographic payloads cannot be decoded or inspected by `AutonomousThreatShield`.
 - **Cross-Session / Long-Window Chunking:** Split secrets are detected only within the same session's sliding window (last 20 calls / 8 KB tail, 10-minute TTL); secrets split across sessions or wider gaps are not reassembled.
 - **DNS Rebinding:** Argument-time DNS checks cannot stop TOCTOU DNS rebinding; production deployments must enforce network-level egress filtering.

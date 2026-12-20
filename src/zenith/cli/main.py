@@ -32,9 +32,11 @@ from zenith.proxy.tty_prompt import resolve_approval, set_test_prompt_override
 
 app = typer.Typer(
     name="zenith",
-    help="Developer-first runtime security & task-bound authorization for AI agents.",
+    help="Local-first runtime security, privacy gateway, and task-bound authorization for AI agents.",
     add_completion=False,
 )
+approvals_app = typer.Typer(name="approvals", help="Manage local pending approval requests.")
+app.add_typer(approvals_app, name="approvals")
 def _get_package_version() -> str:
     try:
         from importlib.metadata import version
@@ -876,6 +878,74 @@ def monitor_report(
         table.add_row(tool_name, rule_id, wh, str(cnt))
 
     console.print(table)
+
+
+@approvals_app.command("list")
+def approvals_list(
+    directory: str = typer.Option(".zenith/approvals", "--dir", "-d", help="Approvals queue directory"),
+) -> None:
+    """List pending approval requests."""
+    from zenith.proxy.approval_queue import list_pending_requests
+
+    reqs = list_pending_requests(directory)
+    table = Table(title=f"Pending Approvals ({len(reqs)})")
+    table.add_column("ID", style="bold cyan", no_wrap=True)
+    table.add_column("Tool", style="bold")
+    table.add_column("Rule ID")
+    table.add_column("Expires At")
+    for r in reqs:
+        table.add_row(str(r.get("id", "")), str(r.get("tool_name", "")), str(r.get("rule_id", "")), str(r.get("expires_at", "")))
+    console.print(table)
+
+
+@approvals_app.command("show")
+def approvals_show(
+    request_id: str = typer.Argument(..., help="Pending request ID"),
+    directory: str = typer.Option(".zenith/approvals", "--dir", "-d", help="Approvals queue directory"),
+) -> None:
+    """Show details for a pending approval request."""
+    from zenith.proxy.approval_queue import show_queue_request
+
+    try:
+        req = show_queue_request(directory, request_id)
+    except Exception as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+    console.print_json(json.dumps(req, indent=2))
+
+
+@approvals_app.command("approve")
+def approvals_approve(
+    request_id: str = typer.Argument(..., help="Pending request ID"),
+    reason: str = typer.Option("", "--reason", "-r", help="Approval reason"),
+    directory: str = typer.Option(".zenith/approvals", "--dir", "-d", help="Approvals queue directory"),
+) -> None:
+    """Approve a pending request."""
+    from zenith.proxy.approval_queue import approve_queue_request
+
+    try:
+        dec = approve_queue_request(directory, request_id, reason=reason)
+    except Exception as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+    console.print(f"Approved request {dec['id']}.")
+
+
+@approvals_app.command("deny")
+def approvals_deny(
+    request_id: str = typer.Argument(..., help="Pending request ID"),
+    reason: str = typer.Option("", "--reason", "-r", help="Denial reason"),
+    directory: str = typer.Option(".zenith/approvals", "--dir", "-d", help="Approvals queue directory"),
+) -> None:
+    """Deny a pending request."""
+    from zenith.proxy.approval_queue import deny_queue_request
+
+    try:
+        dec = deny_queue_request(directory, request_id, reason=reason)
+    except Exception as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+    console.print(f"Denied request {dec['id']}.")
 
 
 @app.command()

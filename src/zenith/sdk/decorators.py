@@ -61,6 +61,17 @@ def zenith_protect(
                 prompt_msg = res.prompt_message or f"Approve execution of tool '{target_name}'?"
                 timeout_s = int(res.metadata.get("timeout_seconds", 60))
                 fallback = Decision(res.metadata.get("fallback", Decision.BLOCK.value))
+                approver = None
+                if getattr(engine.policy, "approval", None) is not None and engine.policy.approval is not None:
+                    if engine.policy.approval.mode == "queue":
+                        from zenith.proxy.approval_queue import QueueApprover
+
+                        approver = QueueApprover(
+                            directory=engine.policy.approval.directory,
+                            timeout_seconds=engine.policy.approval.timeout_seconds,
+                            notify_webhook=engine.policy.approval.notify_webhook,
+                        )
+                        timeout_s = engine.policy.approval.timeout_seconds
                 approved, outcome, app_latency = resolve_approval(
                     prompt_msg,
                     timeout_seconds=timeout_s,
@@ -68,6 +79,7 @@ def zenith_protect(
                     tool_name=target_name,
                     rule_id=res.rule_id,
                     args=call_args,
+                    approver=approver,
                 )
                 engine.finalize(res, approved=approved if outcome != "timed_out" else (True if approved else None))
                 engine.audit_logger.log_approval_outcome(

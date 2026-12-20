@@ -279,6 +279,17 @@ class MCPStdioProxy:
             prompt_msg = result.prompt_message or f"Approve MCP tool '{tool_name}' execution?"
             timeout_s = int(result.metadata.get("timeout_seconds", 60))
             fallback = Decision(result.metadata.get("fallback", Decision.BLOCK.value))
+            approver = None
+            if getattr(self.engine.policy, "approval", None) is not None and self.engine.policy.approval is not None:
+                if self.engine.policy.approval.mode == "queue":
+                    from zenith.proxy.approval_queue import QueueApprover
+
+                    approver = QueueApprover(
+                        directory=self.engine.policy.approval.directory,
+                        timeout_seconds=self.engine.policy.approval.timeout_seconds,
+                        notify_webhook=self.engine.policy.approval.notify_webhook,
+                    )
+                    timeout_s = self.engine.policy.approval.timeout_seconds
             approved, outcome, approval_latency = resolve_approval(
                 prompt_msg,
                 timeout_seconds=timeout_s,
@@ -286,6 +297,7 @@ class MCPStdioProxy:
                 tool_name=tool_name,
                 rule_id=result.rule_id,
                 args=tool_args,
+                approver=approver,
             )
             self.engine.finalize(
                 result, approved=approved if outcome != "timed_out" else (True if approved else None)

@@ -8,6 +8,9 @@
 - **Prometheus Metrics (`zenith.core.metrics`, `GET /metrics`):**
   - Added thread-safe bounded-label counters (`zenith_decisions_total`, `zenith_rule_hits_total`, `zenith_privacy_entities_total`, `zenith_gateway_requests_total`) and Prometheus text-format renderer.
   - Added authenticated `GET /metrics` endpoint to `zenith.gateway`.
+- **Local Approval Queue & Webhook Notifications (`zenith approvals`):**
+  - Added optional `approval` block (`mode: tty | queue`, `directory`, `timeout_seconds`, HTTPS-only `notify_webhook`) in `zenith.yaml`.
+  - Added HMAC-signed pending/decision files with single-use consumption, expiry checks, Slack-compatible HTTPS webhooks (5s timeout, no redirects, 1 retry), and `zenith approvals list|show|approve|deny`.
 
 ## [0.6.0] - 2026-12-20
 ### Added

@@ -2,9 +2,10 @@
 
 import hashlib
 import json
+import urllib.parse
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
 from zenith.core.types import Decision, RiskLevel
 
@@ -112,6 +113,27 @@ class MCPPolicyConfig(BaseModel):
     servers: Dict[str, MCPServerConfig] = Field(default_factory=dict)
 
 
+class PolicyApprovalConfig(BaseModel):
+    """Optional policy-level approval delivery configuration (default: tty)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["tty", "queue"] = "tty"
+    directory: str = ".zenith/approvals"
+    timeout_seconds: int = Field(default=300, ge=1)
+    notify_webhook: Optional[str] = None
+
+    @field_validator("notify_webhook")
+    @classmethod
+    def _validate_https_webhook(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        parsed = urllib.parse.urlsplit(v)
+        if parsed.scheme.lower() != "https" or not parsed.netloc:
+            raise ValueError("notify_webhook must be a valid https:// URL.")
+        return v
+
+
 class ZenithPolicy(BaseModel):
     """Root Zenith security policy document schema."""
     model_config = ConfigDict(extra="forbid")
@@ -127,6 +149,7 @@ class ZenithPolicy(BaseModel):
     max_inspect_bytes: int = 1_048_576
     require_signed_policy: bool = False
     audit_log: Optional[str] = None
+    approval: Optional[PolicyApprovalConfig] = None
     mcp: Optional[MCPPolicyConfig] = None
     tools: Dict[str, ToolPolicy] = Field(default_factory=dict)
 
