@@ -172,8 +172,11 @@ def test_privacy_protector_and_gateway_always_enforce_even_in_monitor_mode(
 
 
 def test_mcp_proxy_monitor_mode_forwards_logs_and_warns_once(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from zenith.proxy import mcp_stdio
+
+    monkeypatch.setattr(mcp_stdio, "_MONITOR_BANNER_PRINTED", False)
     pol = _make_policy(tmp_path)
     proxy = MCPStdioProxy(pol, mode="monitor")
     proxy2 = MCPStdioProxy(pol, mode="monitor")
@@ -429,3 +432,66 @@ def test_monitor_report_attributes_builtin_threat_shield_for_destructive_sql(tmp
     assert res.exit_code == 0, res.output
     assert "builtin-threat-shield" in res.output
     assert "allow-readonly-select" not in res.output
+
+
+def test_monitor_mode_engine_logs_warning_once_across_evaluations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import zenith.core.engine as engine_mod
+
+    monkeypatch.setattr(engine_mod, "_MONITOR_WARNING_EMITTED", False)
+    pol = _make_policy(tmp_path)
+
+    with caplog.at_level(logging.WARNING, logger="zenith.mode"):
+        eng_enforce = PolicyEngine(pol, mode="enforce")
+        eng_enforce.evaluate("execute_sql_query", {"query": "SELECT 1"})
+    assert not any("MONITOR mode" in r.message for r in caplog.records)
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="zenith.mode"):
+        eng1 = PolicyEngine(pol, mode="monitor")
+        eng1.evaluate("execute_sql_query", {"query": "DROP TABLE users;"})
+        eng1.evaluate("execute_sql_query", {"query": "DROP TABLE orders;"})
+        eng2 = PolicyEngine(pol, mode="monitor")
+        eng2.evaluate("execute_sql_query", {"query": "DROP TABLE logs;"})
+
+    msg = "Zenith is in MONITOR mode: violations are logged, NOT blocked."
+    warnings = [r for r in caplog.records if msg in r.message]
+    assert len(warnings) == 1
+
+
+def test_conftest_isolates_outer_zenith_mode_env(tmp_path: Path) -> None:
+    import os
+    import subprocess
+
+    env = os.environ.copy()
+    env["ZENITH_MODE"] = "monitor"
+
+    # 1. Without conftest fixture, outer ZENITH_MODE=monitor causes enforce expectation to fail
+    raw_script = (
+        "from zenith.policies.loader import PolicyLoader; "
+        "from zenith.core.engine import PolicyEngine; "
+        "from zenith.core.types import Decision; "
+        "p = PolicyLoader.load_from_dict({'policy_id':'x','default_action':'BLOCK','audit_log':'disabled'}); "
+        "r = PolicyEngine(p).evaluate('t', {}); "
+        "assert r.decision == Decision.BLOCK"
+    )
+    without_fixture = subprocess.run([sys.executable, "-c", raw_script], env=env, capture_output=True, text=True)
+    assert without_fixture.returncode != 0
+
+    # 2. With conftest fixture, enforce-expecting test passes despite outer ZENITH_MODE=monitor
+    with_fixture = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/unit/test_v050_features.py",
+            "-k",
+            "test_monitor_mode_default_is_enforce",
+            "-q",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert with_fixture.returncode == 0, with_fixture.stdout + with_fixture.stderr

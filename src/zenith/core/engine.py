@@ -21,6 +21,8 @@ from zenith.core.types import Decision, EvaluationResult, RiskLevel
 from zenith.policies.schema import Tier1Rule, ToolPolicy, ZenithPolicy
 
 _MODE_LOGGER = logging.getLogger("zenith.mode")
+_MONITOR_WARNING_LOCK = threading.Lock()
+_MONITOR_WARNING_EMITTED = False
 
 
 def resolve_mode(explicit_mode: Optional[str] = None, policy_mode: Optional[str] = None) -> str:
@@ -53,8 +55,14 @@ class PolicyEngine:
     """Evaluates proposed tool actions against loaded Zenith policies and TaskContext."""
 
     def __init__(self, policy: ZenithPolicy, mode: Optional[str] = None):
+        global _MONITOR_WARNING_EMITTED
         self.policy = policy
         self.mode = resolve_mode(mode, policy.mode)
+        if self.mode == "monitor":
+            with _MONITOR_WARNING_LOCK:
+                if not _MONITOR_WARNING_EMITTED:
+                    _MODE_LOGGER.warning("Zenith is in MONITOR mode: violations are logged, NOT blocked.")
+                    _MONITOR_WARNING_EMITTED = True
         self.audit_logger = AuditLogger(
             log_path=policy.audit_log,
             enabled=bool(policy.audit_log != "disabled"),
