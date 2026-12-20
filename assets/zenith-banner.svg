@@ -1,109 +1,60 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 280" width="1000" height="280" role="img" aria-label="Zenith — Local-first runtime security, privacy gateway, and task-bound authorization for AI agents">
   <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#070B12"/>
-      <stop offset="55%" stop-color="#0B1220"/>
-      <stop offset="100%" stop-color="#090D18"/>
+    <linearGradient id="purpleBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#17092E"/>
+      <stop offset="50%" stop-color="#3B0764"/>
+      <stop offset="100%" stop-color="#6D28D9"/>
     </linearGradient>
 
-    <radialGradient id="auraCyan" cx="22%" cy="50%" r="45%">
-      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.20"/>
-      <stop offset="60%" stop-color="#06B6D4" stop-opacity="0.04"/>
-      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0"/>
+    <radialGradient id="topGlow" cx="50%" cy="22%" r="58%">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.45"/>
+      <stop offset="55%" stop-color="#7C3AED" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#17092E" stop-opacity="0"/>
     </radialGradient>
 
-    <radialGradient id="auraIndigo" cx="82%" cy="50%" r="42%">
-      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
-    </radialGradient>
-
-    <linearGradient id="crestStroke" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#22D3EE"/>
-      <stop offset="50%" stop-color="#10B981"/>
-      <stop offset="100%" stop-color="#818CF8"/>
+    <linearGradient id="whiteFade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
-
-    <linearGradient id="wordGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#F8FAFC"/>
-      <stop offset="70%" stop-color="#E2E8F0"/>
-      <stop offset="100%" stop-color="#94A3B8"/>
-    </linearGradient>
-
-    <linearGradient id="barGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#22D3EE"/>
-      <stop offset="50%" stop-color="#10B981"/>
-      <stop offset="100%" stop-color="#818CF8"/>
-    </linearGradient>
-
-    <pattern id="gridPattern" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1E293B" stroke-width="0.7" stroke-opacity="0.45"/>
-    </pattern>
   </defs>
 
-  <!-- Base Card -->
-  <rect x="1" y="1" width="998" height="278" rx="16" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1.5"/>
-  <rect x="1" y="1" width="998" height="278" rx="16" fill="url(#gridPattern)"/>
-  <rect x="1" y="1" width="998" height="278" rx="16" fill="url(#auraCyan)"/>
-  <rect x="1" y="1" width="998" height="278" rx="16" fill="url(#auraIndigo)"/>
+  <!-- Base Rounded Canvas -->
+  <rect x="1" y="1" width="998" height="278" rx="18" fill="url(#purpleBg)" stroke="#A78BFA" stroke-opacity="0.45" stroke-width="1.5"/>
+  <rect x="1" y="1" width="998" height="278" rx="18" fill="url(#topGlow)"/>
 
-  <!-- Subtle top & bottom accent hairlines -->
-  <line x1="48" y1="1.5" x2="260" y2="1.5" stroke="url(#barGrad)" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
-  <line x1="740" y1="278.5" x2="952" y2="278.5" stroke="url(#barGrad)" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
-
-  <!-- Left: Zenith Geometric Crest -->
-  <g transform="translate(115, 140)">
-    <!-- Outer dashed orbital ring -->
-    <circle cx="0" cy="0" r="64" fill="none" stroke="#334155" stroke-width="1" stroke-dasharray="4 6"/>
-    <!-- Hexagonal security shield -->
-    <polygon points="0,-52 45,-26 45,26 0,52 -45,26 -45,-26" fill="#0B1322" stroke="url(#crestStroke)" stroke-width="2.2"/>
-    <polygon points="0,-42 36,-21 36,21 0,42 -36,21 -36,-21" fill="none" stroke="#1E293B" stroke-width="1"/>
-    <!-- Inner Zenith apex / horizon mark -->
-    <path d="M -20 12 L 0 -18 L 20 12" fill="none" stroke="#22D3EE" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-    <line x1="-24" y1="20" x2="24" y2="20" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
-    <circle cx="0" cy="-18" r="3.5" fill="#F8FAFC"/>
+  <!-- Concentric Zenith Horizon Arcs (White, subtle opacity) -->
+  <g fill="none" stroke="#FFFFFF">
+    <circle cx="500" cy="360" r="220" stroke-opacity="0.09" stroke-width="1"/>
+    <circle cx="500" cy="360" r="290" stroke-opacity="0.12" stroke-width="1.2"/>
+    <circle cx="500" cy="360" r="360" stroke-opacity="0.08" stroke-width="1"/>
+    <circle cx="500" cy="360" r="430" stroke-opacity="0.05" stroke-width="1"/>
   </g>
 
-  <!-- Center: Wordmark & Tagline -->
-  <g transform="translate(208, 126)">
-    <text x="0" y="0" fill="url(#wordGrad)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="800" letter-spacing="10">ZENITH</text>
-    <rect x="2" y="16" width="120" height="3" rx="1.5" fill="url(#barGrad)"/>
-    <text x="2" y="42" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="2.2">RUNTIME SECURITY · PRIVACY · AUDIT</text>
-    <text x="2" y="64" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13" font-weight="500">Local-first boundary for Python, LangChain, MCP &amp; OpenAI gateways</text>
+  <!-- Minimalist White Corner Perimeter Brackets -->
+  <g fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.8" stroke-linecap="round">
+    <path d="M 28 46 L 28 28 L 46 28"/>
+    <path d="M 954 28 L 972 28 L 972 46"/>
+    <path d="M 28 234 L 28 252 L 46 252"/>
+    <path d="M 954 252 L 972 252 L 972 234"/>
   </g>
 
-  <!-- Right: Three-Plane Pipeline Diagram -->
-  <g transform="translate(690, 52)">
-    <!-- Vertical boundary spine -->
-    <line x1="20" y1="28" x2="20" y2="148" stroke="#1E293B" stroke-width="2"/>
+  <!-- Top-Center Pure White Zenith Diamond Mark -->
+  <g transform="translate(500, 64)">
+    <polygon points="0,-24 24,0 0,24 -24,0" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-width="1.8"/>
+    <path d="M -10 5 L 0 -9 L 10 5" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="0" cy="9" r="2.2" fill="#FFFFFF"/>
+  </g>
 
-    <!-- Plane 1: Data Protection -->
-    <g transform="translate(0, 0)">
-      <rect x="0" y="0" width="262" height="46" rx="9" fill="#0F172A" fill-opacity="0.92" stroke="#1E293B" stroke-width="1.2"/>
-      <circle cx="20" cy="23" r="5" fill="#22D3EE"/>
-      <text x="36" y="19" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">PRIVACY PLANE</text>
-      <text x="36" y="35" fill="#64748B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">PII -&gt; [EMAIL_1] · Vault</text>
-      <rect x="196" y="13" width="54" height="20" rx="5" fill="#083344" stroke="#0E7490" stroke-width="1"/>
-      <text x="223" y="27" text-anchor="middle" fill="#22D3EE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700">MASK</text>
-    </g>
+  <!-- Centered Pure White Wordmark -->
+  <text x="500" y="154" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="62" font-weight="800" letter-spacing="16">ZENITH</text>
 
-    <!-- Plane 2: Action Firewall -->
-    <g transform="translate(0, 65)">
-      <rect x="0" y="0" width="262" height="46" rx="9" fill="#0F172A" fill-opacity="0.92" stroke="#1E293B" stroke-width="1.2"/>
-      <circle cx="20" cy="23" r="5" fill="#10B981"/>
-      <text x="36" y="19" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">ACTION FIREWALL</text>
-      <text x="36" y="35" fill="#64748B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">AST · Shields · MCP Pins</text>
-      <rect x="196" y="13" width="54" height="20" rx="5" fill="#052E16" stroke="#15803D" stroke-width="1"/>
-      <text x="223" y="27" text-anchor="middle" fill="#34D399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700">GATE</text>
-    </g>
+  <!-- Soft White Divider Line -->
+  <rect x="330" y="174" width="340" height="1.5" fill="url(#whiteFade)"/>
 
-    <!-- Plane 3: Audit Ledger -->
-    <g transform="translate(0, 130)">
-      <rect x="0" y="0" width="262" height="46" rx="9" fill="#0F172A" fill-opacity="0.92" stroke="#1E293B" stroke-width="1.2"/>
-      <circle cx="20" cy="23" r="5" fill="#818CF8"/>
-      <text x="36" y="19" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">AUDIT LEDGER</text>
-      <text x="36" y="35" fill="#64748B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">Ed25519 · SHA-256 Chain</text>
-      <rect x="196" y="13" width="54" height="20" rx="5" fill="#1E1B4B" stroke="#4338CA" stroke-width="1"/>
-      <text x="223" y="27" text-anchor="middle" fill="#A5B4FC" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700">SIGN</text>
-    </g>
+  <!-- Centered Tagline Pill -->
+  <g transform="translate(500, 214)">
+    <rect x="-215" y="-17" width="430" height="32" rx="16" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1"/>
+    <text x="0" y="4" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="600" letter-spacing="3">INSPECT · PROTECT · ENFORCE · AUDIT</text>
   </g>
 </svg>
