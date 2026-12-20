@@ -1,6 +1,6 @@
 """Built-in Autonomous Threat Shield for Zenith.
 
-Provides zero-dependency, sub-millisecond, out-of-the-box protection against:
+Provides deterministic, zero-dependency, out-of-the-box protection against:
 1. DLP & Secret Exfiltration (API keys, private keys, JWTs, DB URIs, SSNs, Credit Cards, PAN, Aadhaar)
 2. Path Traversal & Sensitive File Access (.., .env, .ssh, id_rsa, /etc/shadow, SAM)
 3. SSRF & Cloud Metadata Endpoints (169.254.169.254, metadata.google.internal, loopback, non-global IPs)
@@ -538,7 +538,10 @@ class _InspectionLimitError(Exception):
 
 
 class AutonomousThreatShield:
-    """Zero-dependency, sub-millisecond threat shield inspecting tool arguments with obfuscation defense."""
+    """Zero-dependency threat shield inspecting tool arguments with obfuscation defense.
+
+    Run `zenith bench-latency` to measure local evaluation overhead.
+    """
 
     def __init__(
         self,

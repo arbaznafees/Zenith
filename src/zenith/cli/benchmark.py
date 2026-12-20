@@ -625,7 +625,7 @@ def render_benchmark_table(results: List[ExploitResult]) -> None:
     console.print(
         Panel(
             f"[bold white]⚡ ZENITH SENTINEL v{__version__}[/bold white] · [bold cyan]Attack Regression Suite[/bold cyan]\n"
-            "[dim]Testing sub-millisecond authorization against 20 known regression vectors.[/dim]",
+            "[dim]Testing authorization against 20 known regression vectors.[/dim]",
             border_style="cyan",
             expand=False,
         )

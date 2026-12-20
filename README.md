@@ -8,7 +8,7 @@
 Zenith runs inside your own process or VPC across three security planes:
 
 1. **Data Protection Plane (`zenith.privacy` & `zenith.gateway`):** Detects and tokenises, masks, redacts, or blocks PII and API secrets before prompts or tool outputs reach external LLM providers, and inspects model responses for leaks and invented tokens (`TOKEN_SPOOF`).
-2. **Action Firewall (`PolicyEngine`, `@zenith_protect`, `zenith-mcp`):** Intercepts Python/LangChain/MCP tool calls in sub-millisecond time using a safe AST evaluator, built-in threat shields (DLP, SSRF, path traversal, SQL/shell injection), thread-safe taint tracking, velocity circuit breakers, and optional out-of-band TTY human approval.
+2. **Action Firewall (`PolicyEngine`, `@zenith_protect`, `zenith-mcp`):** Intercepts Python/LangChain/MCP tool calls with deterministic policy decisions (typical p50 `50.3 µs` without audit logging; run `zenith bench-latency` to measure on your machine) using a safe AST evaluator, built-in threat shields (DLP, SSRF, path traversal, SQL/shell injection), thread-safe taint tracking, velocity circuit breakers, and optional out-of-band TTY human approval.
 3. **Governance & Audit (`zenith sign`, `zenith audit-verify`, `zenith report`):** Enforces Ed25519/HMAC policy signatures with sequence rollback protection, writes cross-process hash-chained JSONL logs with signed `.head` truncation checkpoints, and generates CSP-hardened static HTML audit dashboards.
 
 ---

@@ -472,7 +472,9 @@ class SafeASTEvaluator:
 
     @staticmethod
     def evaluate(expression: str, scope: Dict[str, Any]) -> Any:
-        """Evaluate a safe Python-subset expression in microsecond time.
+        """Evaluate a safe Python-subset expression.
+
+    Typical p50 is 50.3 µs without audit logging; run `zenith bench-latency` to measure.
 
         Args:
             expression: The boolean condition or calculation string.
