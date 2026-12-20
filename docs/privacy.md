@@ -19,6 +19,10 @@ In addition to checksum-verified `AADHAAR` (Verhoeff), `GSTIN` (mod-36), and `PA
 | `DRIVING_LICENCE` | State code (2 letters) + RTO (2 digits) + year (`19xx`/`20xx`) + serial (6–7 digits) | Matches on strong Sarathi format (valid Indian state/UT prefix + 7-digit serial) or with keyword (`driving licence`, `dl no`, `rto`) within `60` characters. |
 | `BANK_ACCOUNT` | 9–18 digits (no public checksum) | Requires keyword (`account`, `a/c`, `acct`, `bank account`) within `60` characters; confidence increases when an `IFSC` code appears within `160` characters. |
 
+## Card Number Detection
+
+Luhn-verified `CREDIT_CARD` detection covers major payment card IIN prefixes and lengths: Visa (13, 16, 19 digits), Mastercard (`51–55`, `2221–2720`, 16 digits), American Express (`34`, `37`, 15 digits), Discover (`6011`, `644–649`, `65`, 16–19 digits), Diners Club (`300–305`, `3095`, `36`, `38`, `39`, 14–19 digits), JCB (`3528–3589`, 16–19 digits), UnionPay (`62`, 16–19 digits), Maestro (`5018`, `5020`, `5038`, `5893`, `6304`, `6759`, `6761–6763`, 12–19 digits), and RuPay (`60`, `65`, `81`, `82`, `508`, 16 digits). Restricting to known card IINs avoids false positives on epoch timestamps and build IDs; unknown or newly issued IIN ranges outside these prefixes are not detected.
+
 ## Risk Score Formula
 `Protector` computes a heuristic risk score (`0–100`) per call:
 
