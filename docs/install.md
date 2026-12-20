@@ -17,7 +17,7 @@ pip install zenith-ai
 | `semantic` | `google-genai` | Optional Tier 2 Gemini semantic verification |
 | `privacy` | `presidio-analyzer`, `presidio-anonymizer` | Optional NER-based PII detection |
 | `docs` | `mkdocs`, `mkdocs-material` | Local documentation site build |
-| `all` | All runtime and dev extras | Full local installation |
+| `all` | All runtime extras (`semantic`, `crypto`, `gateway`, `privacy`) | Full local runtime installation |
 
 ```bash
 pip install "zenith-ai[crypto,gateway]"

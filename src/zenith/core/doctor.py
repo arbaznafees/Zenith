@@ -85,7 +85,7 @@ def run_doctor(
         )
 
     # 2. Optional extras
-    missing_hints: List[str] = []
+    missing_by_extra: Dict[str, List[str]] = {}
     extras_map = (
         ("cryptography", "crypto"),
         ("fastapi", "gateway"),
@@ -96,14 +96,18 @@ def run_doctor(
         try:
             __import__(mod)
         except ImportError:
-            missing_hints.append(f'{mod} -> pip install "zenith-ai[{extra}]"')
-    if missing_hints:
+            missing_by_extra.setdefault(extra, []).append(mod)
+    if missing_by_extra:
+        grouped_hints = [
+            f'{", ".join(mods)} -> pip install "zenith-ai[{extra}]"'
+            for extra, mods in missing_by_extra.items()
+        ]
         checks.append(
             DoctorCheck(
                 "optional_extras",
                 "WARN",
-                "Some optional dependencies are not installed.",
-                "; ".join(dict.fromkeys(missing_hints)),
+                "Optional dependencies not installed (only needed for the gateway or signed policies).",
+                "; ".join(grouped_hints),
             )
         )
     else:

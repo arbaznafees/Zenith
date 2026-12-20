@@ -165,3 +165,68 @@ def test_init_creates_privacy_yaml_env_example_gitignore_and_next_commands(tmp_p
     assert "zenith demo" in res.output
     assert "zenith gateway" in res.output
     assert sys.version_info >= (3, 10)
+
+
+@pytest.mark.parametrize(
+    "missing_mod,expected_extra",
+    [
+        ("cryptography", "crypto"),
+        ("fastapi", "gateway"),
+        ("uvicorn", "gateway"),
+        ("httpx", "gateway"),
+    ],
+)
+def test_doctor_optional_extras_maps_each_package_to_pyproject_extra(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_mod: str, expected_extra: str
+) -> None:
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10
+        import tomli as tomllib  # type: ignore[no-redef]
+
+    pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    opt_deps = pyproject["project"]["optional-dependencies"]
+    assert expected_extra in opt_deps, f"{expected_extra} missing from pyproject.toml optional-dependencies"
+
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["init", "--template", "minimal", "--dir", str(tmp_path)])
+
+    orig_import = __import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == missing_mod:
+            raise ImportError(f"No module named {name!r}")
+        return orig_import(name, *args, **kwargs)
+
+    with patch("builtins.__import__", side_effect=fake_import):
+        res = runner.invoke(app, ["doctor", "--json"])
+
+    checks = {c["name"]: c for c in json.loads(res.output)}
+    opt = checks["optional_extras"]
+    assert opt["status"] == "WARN"
+    assert "gateway or signed policies" in opt["message"].lower()
+    assert f'pip install "zenith-ai[{expected_extra}]"' in (opt.get("fix") or "")
+
+
+def test_doctor_optional_extras_groups_packages_by_extra(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["init", "--template", "minimal", "--dir", str(tmp_path)])
+
+    orig_import = __import__
+
+    def fake_import(name, *args, **kwargs):
+        if name in ("fastapi", "uvicorn", "httpx"):
+            raise ImportError(f"No module named {name!r}")
+        return orig_import(name, *args, **kwargs)
+
+    with patch("builtins.__import__", side_effect=fake_import):
+        res = runner.invoke(app, ["doctor", "--json"])
+
+    checks = {c["name"]: c for c in json.loads(res.output)}
+    fix = checks["optional_extras"].get("fix") or ""
+    assert fix.count('pip install "zenith-ai[gateway]"') == 1
+    for pkg in ("fastapi", "uvicorn", "httpx"):
+        assert pkg in fix
