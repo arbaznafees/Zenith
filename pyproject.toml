@@ -4,18 +4,36 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zenith-ai"
-version = "0.5.0"
-description = "Developer-first runtime security, privacy gateway & task-bound authorization for AI agents"
+version = "0.6.0"
+description = "Local-first runtime security, privacy gateway, and task-bound authorization for AI agents"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Arbaz Nafees" }]
+keywords = ["ai-security", "llm-gateway", "mcp", "privacy", "dlp", "agents"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
 dependencies = [
     "pydantic>=2.7.0",
     "pyyaml>=6.0.1",
     "typer>=0.12.0",
     "rich>=13.7.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/arbaznafees/Zenith"
+Source = "https://github.com/arbaznafees/Zenith"
+Issues = "https://github.com/arbaznafees/Zenith/issues"
+Changelog = "https://github.com/arbaznafees/Zenith/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 semantic = [
