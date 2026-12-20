@@ -382,3 +382,50 @@ def test_split_secret_thread_safety(tmp_path: Path) -> None:
     for t in threads:
         t.join(30)
     assert not errors
+
+
+def test_zenith_init_windows_icacls_and_no_0600_claim(tmp_path: Path) -> None:
+    if sys.platform != "win32":
+        pytest.skip("Windows-specific icacls permission test")
+    import shutil
+    import subprocess
+
+    if shutil.which("icacls") is None:
+        pytest.skip("icacls not available")
+
+    target = tmp_path / "win_proj"
+    res = runner.invoke(app, ["init", "--template", "minimal", "--dir", str(target)])
+    assert res.exit_code == 0, res.output
+    assert "0600" not in res.output
+
+    priv_file = target / ".zenith" / "keys" / "private.pem"
+    out = subprocess.check_output(["icacls", str(priv_file)], text=True, encoding="utf-8", errors="replace")
+    # Inheritance disabled and no BUILTIN\Users or Everyone access
+    assert "BUILTIN\\Users" not in out and "Everyone" not in out
+
+
+def test_zenith_init_no_args_uses_minimal_in_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    res = runner.invoke(app, ["init"])
+    assert res.exit_code == 0, res.output
+    assert (tmp_path / "zenith.yaml").exists()
+    assert (tmp_path / "zenith.yaml.sig").exists()
+    assert (tmp_path / ".zenith" / "keys" / "private.pem").exists()
+    assert "ZENITH_MODE=monitor" in res.output
+
+
+def test_monitor_report_attributes_builtin_threat_shield_for_destructive_sql(tmp_path: Path) -> None:
+    log_path = tmp_path / "real_mon.jsonl"
+    pol = _make_policy(tmp_path, {"audit_log": str(log_path)})
+    eng = PolicyEngine(pol, mode="monitor")
+    res_eval = eng.evaluate("execute_sql_query", {"query": "DROP TABLE users;"})
+    eng.audit_logger.close()
+
+    assert res_eval.rule_id == "builtin-threat-shield"
+    rec = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
+    assert rec["rule_id"] == "builtin-threat-shield"
+
+    res = runner.invoke(app, ["monitor-report", str(log_path)])
+    assert res.exit_code == 0, res.output
+    assert "builtin-threat-shield" in res.output
+    assert "allow-readonly-select" not in res.output

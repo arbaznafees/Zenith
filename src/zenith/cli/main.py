@@ -110,7 +110,12 @@ VALID_INIT_TEMPLATES = ("finance", "support", "devops", "minimal")
 
 @app.command()
 def init(
-    path: Optional[str] = typer.Option(None, "--path", "-p", help="Legacy destination path for zenith.yaml"),
+    path: Optional[str] = typer.Option(
+        None,
+        "--path",
+        "-p",
+        help="(Deprecated: use --template and --dir) Legacy destination path for zenith.yaml",
+    ),
     template: Optional[str] = typer.Option(
         None, "--template", "-t", help="Policy template (finance, support, devops, minimal)"
     ),
@@ -170,10 +175,35 @@ def init(
 
     keys_dir.mkdir(parents=True, exist_ok=True)
     generate_ed25519_keypair(priv_path, pub_path)
-    try:
-        os.chmod(priv_path, 0o600)
-    except OSError:
-        pass
+    if sys.platform == "win32":
+        import getpass
+        import shutil
+        import subprocess
+
+        icacls_exe = shutil.which("icacls")
+        perm_note = "Key permissions are best-effort on this OS"
+        if icacls_exe is not None:
+            try:
+                user = os.environ.get("USERNAME") or getpass.getuser()
+                ic_res = subprocess.run(
+                    [icacls_exe, str(priv_path), "/inheritance:r", "/grant:r", f"{user}:F"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if ic_res.returncode == 0:
+                    perm_note = "restricted to current user via icacls"
+            except Exception:
+                pass
+        if perm_note == "Key permissions are best-effort on this OS":
+            console.print(f"[yellow]{perm_note}[/yellow]")
+    else:
+        try:
+            os.chmod(priv_path, 0o600)
+            perm_note = "private key 0600"
+        except OSError:
+            perm_note = "Key permissions are best-effort on this OS"
+            console.print(f"[yellow]{perm_note}[/yellow]")
     sign_policy(pol_path, private_key_pem=priv_path.read_bytes())
 
     gitignore_path = target_dir / ".gitignore"
@@ -190,7 +220,7 @@ def init(
     console.print(
         Panel(
             f"[green]Initialized signed '{tpl_name}' policy at [bold]{pol_path.resolve()}[/bold][/green]\n"
-            f"Keys:      {keys_dir.resolve()} (private key 0600, ignored in .gitignore)\n"
+            f"Keys:      {keys_dir.resolve()} ({perm_note}, ignored in .gitignore)\n"
             f"Signature: {sig_path.resolve()}\n\n"
             "[bold]Next steps (roll out safely):[/bold]\n"
             "  1. Start in monitor mode: [bold cyan]set ZENITH_MODE=monitor[/bold cyan] (POSIX: export ZENITH_MODE=monitor)\n"

@@ -27,5 +27,7 @@ zenith_report.html
 .venv
 env/
 venv/
+.zenith/
+.tmp_init_demo/
 .venv*/
 *.lock

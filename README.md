@@ -122,7 +122,8 @@ The following adversarial evasion techniques are currently **undetected** or **b
 - `rot13` obfuscated secrets or instructions
 - `reversed text` payloads
 - `gzip`-compressed blobs
-- `cross-session` split secrets (split secrets are caught only within the per-session sliding window: last 20 calls / 8 KB tail, 10-minute TTL)
+- `cross-session` split secrets (split-secret detection only covers the same session within the last N calls: 20 calls / 8 KB tail, 10-minute TTL)
+- `split-secret audit fragments`: an earlier fragment of a split secret may already be written to the append-only audit log as an `ALLOW` entry before the second fragment arrives
 - `deep nesting` beyond the configured shield recursion limit (which fails closed by blocking with an inspection-limit error rather than inspecting deeper levels)
 
 See [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), [docs/privacy.md](docs/privacy.md), and [docs/REVIEW_FIXES.md](docs/REVIEW_FIXES.md) for full details.
