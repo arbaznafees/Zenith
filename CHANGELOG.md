@@ -18,6 +18,18 @@
 - **Tests & Hygiene:**
   - Added `tests/unit/test_v041_hardening.py` and `tests/unit/test_v041_attack_verification.py` covering gateway schema allow-listing, size/auth limits, tool-call restoration, 16-process SQLite vault concurrency, protector block ordering, and version-agnostic test checks.
   - Added `.hypothesis/` to `.gitignore`.
+### Fixed
+- **Evaluator null-byte handling:** `SafeASTEvaluator` now rejects expressions containing null bytes with `UnsafeExpressionError` on every Python version. On Python 3.10, `ast.parse` raised an uncaught `ValueError` for this input. Found by CI, covered by a regression test.
+- **Gateway:** `stop`, `tool_choice` and `response_format` strings are now protected, scalar request keys are type-validated (HTTP 400 on bad types), and a warning is logged when `api_keys` is empty.
+- **Vault:** SQLite lock contention is retried with backoff (`database is locked`), and WAL mode is only set when needed. Fixes a flaky multi-process failure on slower Windows runners.
+- **CLI:** `zenith demo` crashed when launched through the installed console script. Entry point is now `zenith.cli.main:main`.
+- **Windows:** explicit UTF-8 encoding for file I/O and console output; CLI no longer crashes under a cp1252 console.
+- **Python 3.10 compatibility:** `tomli` fallback for `tomllib`; CI now passes on Python 3.10-3.13 across Ubuntu, Windows and macOS.
+
+### Changed
+- Removed unmeasured latency claims from the README, demo and benchmark output. Latency figures now come from `zenith bench-latency` and state the machine they were measured on. The demo shows warm-run latency.
+- The benchmark is now the "Attack Regression Suite" with a separate Evasion Corpus (9/12 caught; split, rot13 and reversed secrets are documented as undetected).
+- Line endings normalized via `.gitattributes`; test import cleanup.
 
 ## [0.4.0] - 2026-12-20
 ### Added
