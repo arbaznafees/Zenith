@@ -1,6 +1,5 @@
 """Unit tests for indirect prompt injection taint tracking."""
 
-import pytest
 from zenith.core.engine import PolicyEngine
 from zenith.core.taint import (
     TaintDetector,

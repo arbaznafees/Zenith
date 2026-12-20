@@ -1,8 +1,10 @@
 """Comprehensive unit tests covering audit areas: MCP context, XML containment, TTY prompt, and AST edge cases."""
 
 import json
+
 import pytest
-from zenith.core.context import SignedTaskContext, TaskContext, get_current_context
+
+from zenith.core.context import SignedTaskContext
 from zenith.core.evaluator import SafeASTEvaluator, safe_interpolate
 from zenith.core.exceptions import PolicyViolationError, UnsafeExpressionError
 from zenith.policies.loader import PolicyLoader
@@ -10,7 +12,6 @@ from zenith.proxy.mcp_stdio import MCPStdioProxy
 from zenith.proxy.tty_prompt import prompt_user_approval, set_test_prompt_override
 from zenith.sdk.decorators import zenith_protect
 from zenith.semantic.gemini import _sanitize_for_xml
-
 
 # --- Audit 1: MCP Client without Active Python TaskContext ---
 

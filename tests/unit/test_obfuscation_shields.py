@@ -3,12 +3,12 @@
 import base64
 import os
 import tempfile
+
 import pytest
 
 from zenith.core.exceptions import PolicyTamperedError
 from zenith.core.shields import (
     AutonomousThreatShield,
-    extract_encoded_payloads,
     normalize_text,
 )
 from zenith.policies.loader import (

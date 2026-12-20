@@ -1,10 +1,10 @@
 """Unit tests for Pydantic v2 policy schema and loader."""
 
 import pytest
+
 from zenith.core.exceptions import PolicyLoadError
 from zenith.core.types import Decision
 from zenith.policies.loader import PolicyLoader
-from zenith.policies.schema import ZenithPolicy
 
 
 def test_valid_policy_parsing():

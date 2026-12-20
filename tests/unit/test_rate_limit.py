@@ -1,6 +1,5 @@
 """Unit tests for Velocity and Cumulative Spend Circuit Breakers."""
 
-import pytest
 from zenith.core.rate_limit import VelocityCircuitBreaker
 from zenith.policies.schema import RateLimitConfig
 

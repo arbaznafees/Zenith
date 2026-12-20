@@ -3,8 +3,7 @@
 import json
 import os
 import tempfile
-from pathlib import Path
-import pytest
+
 from zenith.core.audit import AuditLogger, redact_sensitive_values
 from zenith.core.engine import PolicyEngine
 from zenith.core.types import Decision, RiskLevel

@@ -1,6 +1,7 @@
 """Unit tests for SafeASTEvaluator and safe template interpolation."""
 
 import pytest
+
 from zenith.core.evaluator import SafeASTEvaluator, safe_interpolate
 from zenith.core.exceptions import UnsafeExpressionError
 

@@ -1,6 +1,7 @@
 """Unit tests for @zenith_protect decorator (sync & async)."""
 
 import pytest
+
 from zenith.core.context import TaskContext
 from zenith.core.exceptions import PolicyViolationError
 from zenith.policies.loader import PolicyLoader

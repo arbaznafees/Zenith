@@ -3,8 +3,6 @@
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
-import pytest
 
 from zenith.cli.report import generate_html_report
 from zenith.core.audit import AuditLogger
@@ -12,7 +10,7 @@ from zenith.core.context import TaskContext
 from zenith.core.engine import PolicyEngine
 from zenith.core.types import Decision, RiskLevel
 from zenith.policies.loader import PolicyLoader
-from zenith.policies.schema import ToolPolicy, ZenithPolicy
+from zenith.policies.schema import ToolPolicy
 
 
 def test_tool_policy_category_and_value_field():

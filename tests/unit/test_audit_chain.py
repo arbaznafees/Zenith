@@ -3,9 +3,8 @@
 import json
 import os
 import tempfile
-import pytest
 
-from zenith.core.audit import AuditLogger, GENESIS_HASH, verify_audit_log
+from zenith.core.audit import GENESIS_HASH, AuditLogger, verify_audit_log
 from zenith.core.types import Decision, RiskLevel
 
 

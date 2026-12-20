@@ -1,7 +1,7 @@
 """Integration tests for MCP JSON-RPC Stdio Proxy."""
 
 import json
-import pytest
+
 from zenith.policies.loader import PolicyLoader
 from zenith.proxy.mcp_stdio import MCPStdioProxy
 from zenith.proxy.tty_prompt import set_test_prompt_override

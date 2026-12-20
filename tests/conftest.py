@@ -1,6 +1,5 @@
 """Pytest fixtures and configuration for Zenith."""
 
-import pytest
 import os
 import sys
 
