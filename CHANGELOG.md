@@ -34,7 +34,7 @@
   - Added a `Known limitations` section to `README.md` covering `rot13`, `reversed text`, `gzip`, and `deep nesting`.
 
 - **Tests & Hygiene:**
-  - Added `tests/unit/test_v041_hardening.py` and `tests/unit/test_v041_attack_verification.py` covering gateway schema allow-listing, size/auth limits, tool-call restoration, 16-process SQLite vault concurrency, protector block ordering, and version-agnostic test checks.
+  - Added `tests/unit/test_gateway_vault_hardening.py` and `tests/unit/test_gateway_vault_attacks.py` covering gateway schema allow-listing, size/auth limits, tool-call restoration, 16-process SQLite vault concurrency, protector block ordering, and version-agnostic test checks.
   - Added `.hypothesis/` to `.gitignore`.
 ### Fixed
 - **Evaluator null-byte handling:** `SafeASTEvaluator` now rejects expressions containing null bytes with `UnsafeExpressionError` on every Python version. On Python 3.10, `ast.parse` raised an uncaught `ValueError` for this input. Found by CI, covered by a regression test.

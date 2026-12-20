@@ -485,7 +485,7 @@ def test_conftest_isolates_outer_zenith_mode_env(tmp_path: Path) -> None:
             sys.executable,
             "-m",
             "pytest",
-            "tests/unit/test_v050_features.py",
+            "tests/unit/test_monitor_init_split_secret.py",
             "-k",
             "test_monitor_mode_default_is_enforce",
             "-q",

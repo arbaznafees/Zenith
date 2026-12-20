@@ -17,7 +17,8 @@ build/
 htmlcov/
 
 # Local logs & generated policies
-zenith_audit.jsonl
+zenith_audit.jsonl*
+*.head
 generated_zenith.yaml
 zenith_report.html
 *.log

@@ -68,9 +68,9 @@ line-length = 120
 select = ["E", "F", "I", "W"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/unit/test_review_p1.py" = ["E501", "E702", "E741"]
-"tests/unit/test_review_p2.py" = ["E501", "F401", "I001"]
-"tests/unit/test_review_p3.py" = ["E501", "I001"]
+"tests/unit/test_integrity_audit_mcp.py" = ["E501", "E702", "E741"]
+"tests/unit/test_rules_shields_scope.py" = ["E501", "F401", "I001"]
+"tests/unit/test_privacy_gateway_contract.py" = ["E501", "I001"]
 "src/zenith/cli/report.py" = ["E501"]
 "src/zenith/cli/main.py" = ["E501"]
 "src/zenith/cli/benchmark.py" = ["E501"]
