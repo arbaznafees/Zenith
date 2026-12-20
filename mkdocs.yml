@@ -32,6 +32,7 @@ nav:
   - Guides:
       - Support Agent Demo: guides/support-agent-demo.md
       - Claude Desktop: guides/claude-desktop.md
+      - Remote MCP: guides/remote-mcp.md
       - LangChain: guides/langchain.md
       - OpenAI SDK: guides/openai-sdk.md
       - Live Provider Check: guides/live-provider-check.md

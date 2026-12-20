@@ -40,7 +40,7 @@ zenith demo
 ## What it does
 
 - **Data Protection Plane ([Privacy Quickstart](docs/quickstart/privacy.md), [Gateway Quickstart](docs/quickstart/gateway.md)):** Detects and tokenises, masks, redacts, or blocks PII and API secrets before prompts or tool outputs reach external LLM providers.
-- **Action Firewall ([Decorator Quickstart](docs/quickstart/decorator.md), [MCP Proxy Quickstart](docs/quickstart/mcp-proxy.md)):** Evaluates Python, LangChain, and MCP tool calls against deterministic AST rules, built-in threat shields, session taint tracking, canary tokens, and velocity circuit breakers.
+- **Action Firewall ([Decorator Quickstart](docs/quickstart/decorator.md), [MCP Proxy Quickstart](docs/quickstart/mcp-proxy.md), [Remote MCP Guide](docs/guides/remote-mcp.md)):** Evaluates Python, LangChain, stdio MCP, and remote Streamable HTTP MCP tool calls against deterministic AST rules, built-in threat shields, session taint tracking, canary tokens, and velocity circuit breakers.
 - **Governance and Audit ([Audit Concepts](docs/concepts/audit.md), [Approvals Guide](docs/guides/approvals.md)):** Verifies Ed25519/HMAC policy signatures, writes hash-chained JSONL audit logs with `.head` checkpoints, exports filtered CSV/JSON/JSONL/CEF reports, and supports TTY or signed file-based human approvals.
 
 ## Quickstart (5-Minute Path)
