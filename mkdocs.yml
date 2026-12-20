@@ -41,6 +41,7 @@ nav:
   - Operations & Reference:
       - Operations: operations.md
       - Compatibility: compatibility.md
+      - Comparison: comparison.md
       - Troubleshooting: troubleshooting.md
       - Privacy Reference: privacy.md
   - Concepts:

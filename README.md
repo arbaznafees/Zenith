@@ -113,6 +113,7 @@ See [THREAT_MODEL.md](THREAT_MODEL.md) for the full threat model and trust bound
 - Documentation site: [https://arbaznafees.github.io/Zenith/](https://arbaznafees.github.io/Zenith/) (live once GitHub Pages is enabled in repository settings)
 - Local docs index: [docs/index.md](docs/index.md)
 - Privacy reference: [docs/privacy.md](docs/privacy.md)
+- Scope comparison: [docs/comparison.md](docs/comparison.md)
 
 ## Contributing
 
