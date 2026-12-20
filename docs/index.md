@@ -11,9 +11,16 @@ It runs inside your process or VPC across three planes:
 ## 3-Command Quickstart
 
 ```bash
-pip install -e ".[all]"
+pip install zenith-ai
 zenith init
 zenith benchmark
 ```
 
 See [Install](install.md) for optional extras and Docker usage.
+
+## Links
+
+- [GitHub Repository](https://github.com/arbaznafees/Zenith)
+- [PyPI Package (`zenith-ai`)](https://pypi.org/project/zenith-ai/)
+- [Changelog](https://github.com/arbaznafees/Zenith/blob/main/CHANGELOG.md)
+- [Security Policy](https://github.com/arbaznafees/Zenith/blob/main/SECURITY.md)
