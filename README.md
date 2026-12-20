@@ -1,8 +1,14 @@
 <div align="center">
 
-<img src="assets/zenith-banner.svg" alt="Zenith — Inspect, Protect, Enforce, Audit">
-
-<br>
+```text
+███████╗███████╗███╗   ██╗██╗████████╗██╗  ██╗
+╚══███╔╝██╔════╝████╗  ██║██║╚══██╔══╝██║  ██║
+  ███╔╝ █████╗  ██╔██╗ ██║██║   ██║   ███████║
+ ███╔╝  ██╔══╝  ██║╚██╗██║██║   ██║   ██╔══██║
+███████╗███████╗██║ ╚████║██║   ██║   ██║  ██║
+╚══════╝╚══════╝╚═╝  ╚═══╝╚═╝   ╚═╝   ╚═╝  ╚═╝
+     INSPECT  ·  PROTECT  ·  ENFORCE  ·  AUDIT
+```
 
 **Local-first runtime security, privacy gateway, and task-bound authorization for AI agents.**
 
