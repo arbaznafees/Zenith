@@ -5,6 +5,9 @@
 - **Audit Export (`zenith audit-export`):**
   - Added `zenith audit-export <audit_log> --format csv|json|jsonl|cef` with `--since`, `--until`, `--decision`, `--tool`, `--output`, `--no-verify`, and `--force`.
   - Verifies hash chain and `.head` checkpoint before export by default; neutralizes CSV formula injection (`=`, `+`, `-`, `@`) and escapes CEF fields.
+- **Prometheus Metrics (`zenith.core.metrics`, `GET /metrics`):**
+  - Added thread-safe bounded-label counters (`zenith_decisions_total`, `zenith_rule_hits_total`, `zenith_privacy_entities_total`, `zenith_gateway_requests_total`) and Prometheus text-format renderer.
+  - Added authenticated `GET /metrics` endpoint to `zenith.gateway`.
 
 ## [0.6.0] - 2026-12-20
 ### Added

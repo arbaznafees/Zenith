@@ -33,6 +33,7 @@ nav:
       - LangChain: guides/langchain.md
       - OpenAI SDK: guides/openai-sdk.md
       - Audit Export: guides/audit-export.md
+      - Metrics: guides/metrics.md
   - Concepts:
       - Policies and Rules: concepts/policies.md
       - Monitor Mode and Rollout: concepts/monitor-mode.md

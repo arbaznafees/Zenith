@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from zenith.core.engine import PolicyEngine
+from zenith.core.metrics import MetricsRegistry, render_prometheus_metrics
 from zenith.core.types import Decision
 from zenith.privacy.protector import Protector, ProtectResult
 
@@ -100,6 +101,7 @@ def create_app(
     engine: PolicyEngine,
     upstream: Optional[UpstreamCallable] = None,
     config: Optional[GatewayConfig] = None,
+    metrics: Optional[MetricsRegistry] = None,
 ) -> Any:
     """Create a FastAPI application enforcing privacy protection and tool-call policy gating.
 
@@ -107,7 +109,7 @@ def create_app(
     on privacy protection would forward raw PII/secrets to the upstream LLM provider.
     """
     try:
-        from fastapi import FastAPI, Request
+        from fastapi import FastAPI, Request, Response
         from fastapi.responses import JSONResponse
     except ImportError as e:
         raise ImportError(
@@ -115,6 +117,7 @@ def create_app(
         ) from e
 
     cfg = config or GatewayConfig()
+    metrics_reg = metrics if metrics is not None else engine.metrics
     if not cfg.api_keys:
         logger.warning(
             "Zenith gateway created with empty api_keys (unauthenticated). "
@@ -126,6 +129,7 @@ def create_app(
     def _merge_findings(counts: Dict[str, int], res: ProtectResult, max_risk: List[Any]) -> None:
         for f in res.findings:
             counts[f.entity] = counts.get(f.entity, 0) + 1
+            metrics_reg.inc_privacy_entity(f.entity, f.action)
         if res.risk.score >= max_risk[0]:
             max_risk[0] = res.risk.score
             max_risk[1] = res.risk.band
@@ -143,36 +147,49 @@ def create_app(
                 matched = True
         return matched
 
+    def _json_reply(status_code: int, content: Dict[str, Any]) -> JSONResponse:
+        metrics_reg.inc_gateway_request(str(status_code))
+        return JSONResponse(status_code=status_code, content=content)
+
+    @app.get("/metrics")
+    async def get_metrics(request: Request) -> Response:
+        if not _check_bearer_auth(request.headers.get("authorization")):
+            return _json_reply(401, {"error": {"message": "Unauthorized."}})
+        return Response(
+            content=render_prometheus_metrics(metrics_reg),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request) -> JSONResponse:
         request_id = uuid.uuid4().hex
         if not _check_bearer_auth(request.headers.get("authorization")):
-            return JSONResponse(status_code=401, content={"error": {"message": "Unauthorized."}})
+            return _json_reply(401, {"error": {"message": "Unauthorized."}})
 
         content_length = request.headers.get("content-length")
         if content_length is not None:
             try:
                 if int(content_length) > cfg.max_body_bytes:
-                    return JSONResponse(status_code=413, content={"error": {"message": "Request body too large."}})
+                    return _json_reply(413, {"error": {"message": "Request body too large."}})
             except ValueError:
-                return JSONResponse(status_code=400, content={"error": {"message": "Invalid Content-Length header."}})
+                return _json_reply(400, {"error": {"message": "Invalid Content-Length header."}})
 
         raw_body = await request.body()
         if len(raw_body) > cfg.max_body_bytes:
-            return JSONResponse(status_code=413, content={"error": {"message": "Request body too large."}})
+            return _json_reply(413, {"error": {"message": "Request body too large."}})
 
         try:
             body = json.loads(raw_body.decode("utf-8"))
         except Exception:
-            return JSONResponse(status_code=400, content={"error": {"message": "Invalid JSON body."}})
+            return _json_reply(400, {"error": {"message": "Invalid JSON body."}})
 
         if not isinstance(body, dict):
-            return JSONResponse(status_code=400, content={"error": {"message": "Request body must be a JSON object."}})
+            return _json_reply(400, {"error": {"message": "Request body must be a JSON object."}})
 
         if body.get("stream") is True:
-            return JSONResponse(
-                status_code=400,
-                content={
+            return _json_reply(
+                400,
+                {
                     "error": {
                         "message": "Streaming is disabled because it bypasses response inspection.",
                         "code": "streaming_unsupported",
@@ -201,9 +218,9 @@ def create_app(
         blocked_entities: set[str] = set()
 
         def _block_response() -> JSONResponse:
-            return JSONResponse(
-                status_code=403,
-                content={
+            return _json_reply(
+                403,
+                {
                     "error": {
                         "message": "Request blocked by Zenith privacy policy.",
                         "blocked_entities": sorted(blocked_entities),
@@ -445,6 +462,6 @@ def create_app(
                 "factors": max_risk[2],
             },
         }
-        return JSONResponse(status_code=200, content=out_resp)
+        return _json_reply(200, out_resp)
 
     return app

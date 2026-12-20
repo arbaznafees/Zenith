@@ -13,6 +13,7 @@ from zenith.core.exceptions import (
     ContextTamperedError,
     UnsafeExpressionError,
 )
+from zenith.core.metrics import DEFAULT_METRICS, MetricsRegistry
 from zenith.core.rate_limit import VelocityCircuitBreaker
 from zenith.core.shields import AutonomousThreatShield
 from zenith.core.split_secret import SplitSecretDetector
@@ -54,10 +55,18 @@ def resolve_mode(explicit_mode: Optional[str] = None, policy_mode: Optional[str]
 class PolicyEngine:
     """Evaluates proposed tool actions against loaded Zenith policies and TaskContext."""
 
-    def __init__(self, policy: ZenithPolicy, mode: Optional[str] = None):
+    def __init__(self, policy: ZenithPolicy, mode: Optional[str] = None, metrics: Optional[MetricsRegistry] = None):
         global _MONITOR_WARNING_EMITTED
         self.policy = policy
         self.mode = resolve_mode(mode, policy.mode)
+        self.metrics = metrics if metrics is not None else DEFAULT_METRICS
+        rule_ids = [
+            rule.id
+            for tp in policy.tools.values()
+            if tp.tier1 is not None
+            for rule in tp.tier1.rules
+        ]
+        self.metrics.register_rule_ids(rule_ids)
         if self.mode == "monitor":
             with _MONITOR_WARNING_LOCK:
                 if not _MONITOR_WARNING_EMITTED:
@@ -134,6 +143,10 @@ class PolicyEngine:
             result.enforced = True
             result.would_have = None
             result.mode = self.mode
+
+        effective_decision = result.would_have.value if result.would_have is not None else result.decision.value
+        self.metrics.inc_decision(effective_decision, self.mode)
+        self.metrics.inc_rule_hit(result.rule_id)
 
         if self.audit_logger.enabled:
             # Extract tool category and metric value if configured in policy
