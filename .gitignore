@@ -27,3 +27,5 @@ zenith_report.html
 .venv
 env/
 venv/
+.venv*/
+*.lock
