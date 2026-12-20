@@ -414,9 +414,15 @@ def test_protector_does_not_call_vault_put_when_any_span_blocks():
 
 # ----------------------------------------------------------------- 8. Docs & version
 def test_readme_changelog_and_version_041():
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib  # type: ignore[no-redef]
+
     readme = (ROOT / "README.md").read_text(encoding="utf-8").lower()
     assert "known limitations" in readme
     for kw in ("rot13", "reversed", "gzip", "deep nesting"):
         assert kw in readme
-    assert 'version = "0.4.1"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    ver = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    assert tuple(int(x) for x in ver.split(".")) >= (0, 4, 1)
     assert "0.4.1" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")

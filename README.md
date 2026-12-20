@@ -8,7 +8,7 @@
 Zenith runs inside your own process or VPC across three security planes:
 
 1. **Data Protection Plane (`zenith.privacy` & `zenith.gateway`):** Detects and tokenises, masks, redacts, or blocks PII and API secrets before prompts or tool outputs reach external LLM providers, and inspects model responses for leaks and invented tokens (`TOKEN_SPOOF`).
-2. **Action Firewall (`PolicyEngine`, `@zenith_protect`, `zenith-mcp`):** Intercepts Python/LangChain/MCP tool calls with deterministic policy decisions (typical p50 `50.3 µs` without audit logging; run `zenith bench-latency` to measure on your machine) using a safe AST evaluator, built-in threat shields (DLP, SSRF, path traversal, SQL/shell injection), thread-safe taint tracking, velocity circuit breakers, and optional out-of-band TTY human approval.
+2. **Action Firewall (`PolicyEngine`, `@zenith_protect`, `zenith-mcp`):** Intercepts Python/LangChain/MCP tool calls with deterministic policy decisions (typical p50 `58.7 µs` without audit logging; run `zenith bench-latency` to measure on your machine) using a safe AST evaluator, built-in threat shields (DLP, SSRF, path traversal, SQL/shell injection, cross-call split-secret detection), thread-safe taint tracking, velocity circuit breakers, and optional out-of-band TTY human approval.
 3. **Governance & Audit (`zenith sign`, `zenith audit-verify`, `zenith report`):** Enforces Ed25519/HMAC policy signatures with sequence rollback protection, writes cross-process hash-chained JSONL logs with signed `.head` truncation checkpoints, and generates CSP-hardened static HTML audit dashboards.
 
 ---
@@ -87,14 +87,25 @@ zenith-mcp --policy zenith.yaml --require-signed --pin-file zenith_pins.json -- 
 Run `zenith benchmark`, `zenith bench-fp`, and `zenith bench-latency` to reproduce locally:
 
 - **Attack Regression Suite:** 20/20 known regression vectors mitigated.
-- **Evasion Corpus:** 9/12 adversarial bypass probes caught (3 known bypasses explicitly reported: secrets split across separate calls, ROT13, and reversed strings).
+- **Evasion Corpus:** 10/12 adversarial bypass probes caught (2 known bypasses explicitly reported: ROT13 and reversed strings).
 - **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/160 (`0.00%`) with per-tool `shields.injection.fields` scoping.
 - **Latency (`zenith bench-latency`, 1000 iterations):**
-  - Audit OFF: p50 `50.3 µs`, p95 `65.4 µs`, p99 `92.7 µs`
-  - Audit ON: p50 `1326.4 µs`, p95 `2771.7 µs`, p99 `4211.6 µs`
-  - MCP Proxy Check: p50 `23.9 µs`, p95 `38.6 µs`, p99 `84.8 µs`
+  - Audit OFF: p50 `58.7 µs`, p95 `82.8 µs`, p99 `214.3 µs`
+  - Audit ON: p50 `1991.7 µs`, p95 `3909.6 µs`, p99 `6376.3 µs`
+  - MCP Proxy Check: p50 `25.5 µs`, p95 `36.0 µs`, p99 `59.2 µs`
   - Audit ON is slower because every decision acquires a cross-process file lock, computes a SHA-256 hash-chain/MAC entry, and flushes/fsyncs the JSONL record to disk.
   - Measured on Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 151 Stepping 2, GenuineIntel / Python 3.12.2; reproduce with `zenith bench-latency`.
+
+---
+
+## Rolling out safely
+
+Adopt Zenith in production without breaking existing workflows:
+
+1. **Initialize a signed policy:** `zenith init --template finance --dir .` (or `support`, `devops`, `minimal`).
+2. **Start in monitor mode:** `set ZENITH_MODE=monitor` (POSIX: `export ZENITH_MODE=monitor`). Tool-call policy violations are logged with `would_block: true` instead of blocking. *(Note: Privacy `Protector` and the gateway always enforce so PII/secrets are never sent upstream.)*
+3. **Review what would be blocked:** `zenith monitor-report zenith_audit.jsonl` to inspect counts by tool and rule ID and tune rules if needed.
+4. **Switch to enforce:** `set ZENITH_MODE=enforce` (the fail-closed default).
 
 ---
 
@@ -102,15 +113,16 @@ Run `zenith benchmark`, `zenith bench-fp`, and `zenith bench-latency` to reprodu
 
 Zenith provides defense-in-depth controls, not absolute security guarantees. In particular:
 - **Compromised Host:** An attacker with code execution or root access in the Zenith process can bypass in-process checks or read `InMemoryVault` memory.
-- **Encryption, Steganography, and Split Secrets:** Encrypted/steganographic payloads and secrets split across multiple separate calls are not detected.
+- **Encryption, Steganography, and Split Secrets:** Encrypted/steganographic payloads are not detected. Split secrets are caught only within the sliding window (last 20 calls / 8 KB tail, same session); cross-session splitting is not detected.
 - **DNS Rebinding & Read-Only DBs:** Argument-level SSRF and `sql_is_single_select` checks must be paired with network egress filtering and read-only database credentials.
 - **TOFU & Pseudonymisation:** MCP tool pinning trusts the first clean-looking `tools/list` response; tokenisation is pseudonymisation, not anonymisation.
 
 ### Known limitations
-The following adversarial evasion techniques are currently **undetected** by static argument/payload inspection:
+The following adversarial evasion techniques are currently **undetected** or **bounded**:
 - `rot13` obfuscated secrets or instructions
 - `reversed text` payloads
 - `gzip`-compressed blobs
+- `cross-session` split secrets (split secrets are caught only within the per-session sliding window: last 20 calls / 8 KB tail, 10-minute TTL)
 - `deep nesting` beyond the configured shield recursion limit (which fails closed by blocking with an inspection-limit error rather than inspecting deeper levels)
 
 See [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), [docs/privacy.md](docs/privacy.md), and [docs/REVIEW_FIXES.md](docs/REVIEW_FIXES.md) for full details.

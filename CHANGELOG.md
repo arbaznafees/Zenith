@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0] - 2026-12-20
+### Added
+- **Monitor Mode (`enforce` / `monitor`) & `zenith monitor-report`:**
+  - Added `mode` support on `PolicyEngine`, `ZenithPolicy.mode` (included in signed policy content), `ZENITH_MODE` env var, `zenith-mcp --mode`, and `zenith gateway --mode`.
+  - In `monitor` mode, `PolicyEngine` logs `mode="monitor"`, `would_block=true`, and `would_have` while returning `ALLOW` (`enforced=False`) without prompting; invalid modes fail closed to `enforce` with a warning.
+  - Added `zenith monitor-report <audit_log>` to summarize would-have-blocked decisions by tool and rule ID.
+- **`zenith init` Policy Templates (`zenith.templates`):**
+  - Added `zenith init --template finance|support|devops|minimal --dir <dir> [--force]`, generating signed `zenith.yaml`, `.zenith/keys/` Ed25519 keypair (`0600` private key), `zenith.yaml.sig`, and `.gitignore` entry.
+- **Cross-Call Split-Secret Detection (`SplitSecretDetector`):**
+  - Added in-memory, thread-safe, session-isolated sliding-window detection (last 20 calls / 8 KB tail / 10-minute TTL) for high-confidence secrets split across consecutive tool calls or multiple fields in a single call.
+
+### Security
+- Privacy `Protector.protect` and the gateway always enforce regardless of `ZENITH_MODE` so raw PII/secrets are never forwarded upstream.
+- Split-secret audit records mask detected fragments (`[REDACTED:SPLIT_SECRET]`) and never persist session window state to disk.
+
+### Changed
+- Evasion Corpus now catches `Split Secret Across Calls` (`10/12` caught; `ROT13` and `Reversed Secret String` remain known bypasses).
+
 ## [0.4.1] - 2026-12-20
 ### Security & Reliability
 - **Gateway Allow-list, Auth, Size & Schema Protection (`zenith.gateway`):**
