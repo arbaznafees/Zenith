@@ -34,6 +34,7 @@ nav:
       - Claude Desktop: guides/claude-desktop.md
       - LangChain: guides/langchain.md
       - OpenAI SDK: guides/openai-sdk.md
+      - Live Provider Check: guides/live-provider-check.md
       - Audit Export: guides/audit-export.md
       - Metrics: guides/metrics.md
       - Approval Queue: guides/approvals.md
