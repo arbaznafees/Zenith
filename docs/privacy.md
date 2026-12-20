@@ -6,8 +6,18 @@ Zenith's privacy gateway runs **inside your own infrastructure** (process or VPC
 1. Outbound prompts, assistant tool-call arguments, and `tool` role results are inspected and transformed locally before leaving your process.
 2. External LLM providers only ever see tokenised (`[EMAIL_1]`), redacted (`[REDACTED:PAN]`), masked (`*********3210`), or generalised text.
 3. If any entity has action `block` (such as `AADHAAR` or `API_SECRET`), `protect()` returns `decision="BLOCK"`, `text=""`, and the gateway returns **HTTP 403** without calling the upstream provider.
-4. Streaming (`stream: true`) is rejected with **HTTP 400** because streaming responses cannot be inspected before delivery.
+4. Streaming (`stream: true`) is buffered: upstream is called with `stream: false`, the full response is inspected and gated, and OpenAI-compatible SSE chunks are emitted only after checks pass.
 5. `restore()` is **deny-by-default**: tokens are only restored when `entity in allow`, `tenant` matches, `purpose` matches, and the vault TTL has not expired. Every restore attempt is audited without raw values.
+
+## Built-in Indian ID Detectors
+
+In addition to checksum-verified `AADHAAR` (Verhoeff), `GSTIN` (mod-36), and `PAN` (valid 4th holder letter), `zenith.privacy` includes three detectors for formats that **have no public checksum**:
+
+| Entity | Format | Context / Matching Rule |
+|---|---|---|
+| `VOTER_ID` | 3 letters + 7 digits (e.g., `ABC1234567`, optional space/hyphen) | Requires keyword (`voter id`, `epic`, `elector`, `election id`, `voter card`) within `60` characters (`context_window`). |
+| `DRIVING_LICENCE` | State code (2 letters) + RTO (2 digits) + year (`19xx`/`20xx`) + serial (6–7 digits) | Matches on strong Sarathi format (valid Indian state/UT prefix + 7-digit serial) or with keyword (`driving licence`, `dl no`, `rto`) within `60` characters. |
+| `BANK_ACCOUNT` | 9–18 digits (no public checksum) | Requires keyword (`account`, `a/c`, `acct`, `bank account`) within `60` characters; confidence increases when an `IFSC` code appears within `160` characters. |
 
 ## Risk Score Formula
 `Protector` computes a heuristic risk score (`0–100`) per call:
