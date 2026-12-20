@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0] - 2026-12-21
+### Added
+- **Before/After Support Agent Demo (`examples/support_agent/`):**
+  - Added runnable 10-scenario before/after demo (`python -m examples.support_agent.run_attacks`), simulated tools, `tests/unit/test_support_agent_demo.py`, and `docs/guides/support-agent-demo.md`.
+- **Honest Scope Comparison (`docs/comparison.md`):**
+  - Added scope comparison against Microsoft Presidio, LLM Guard, NVIDIA NeMo Guardrails, Microsoft Agent Governance Toolkit, MCPKernel, and Snyk Agent Scan (`mcp-scan`).
+- **API Stability Policy & Snapshot Tests (`docs/api-stability.md`, `tests/unit/test_api_stability_snapshot.py`):**
+  - Documented `Stable`, `Experimental`, and `Internal` surfaces and added snapshot tests for `zenith.__all__`, CLI commands, and `ZenithPolicy` fields.
+- **Live Provider Check (`examples/check_provider.py`, `docs/guides/live-provider-check.md`):**
+  - Added OpenAI-compatible provider verification script for non-streaming, streaming, PII/Aadhaar, audit-log redaction, and tool-call checks.
+
 ## [0.8.0] - 2026-12-20
 ### Added
 - **Buffered Gateway Streaming (`zenith.gateway`):**
