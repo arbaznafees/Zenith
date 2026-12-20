@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1] - 2026-12-20
+### Changed
+- README rewrite for public release.
+- Community files (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, and `dependabot.yml`).
+- Runnable examples under `examples/`.
+- Package typing metadata (`src/zenith/py.typed` and `Typing :: Typed` classifier).
+- Docs consistency fixes.
+
 ## [0.7.0] - 2026-12-20
 ### Added
 - **Audit Export (`zenith audit-export`):**
