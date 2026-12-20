@@ -30,6 +30,7 @@ nav:
       - OpenAI Gateway: quickstart/gateway.md
       - Privacy Protector: quickstart/privacy.md
   - Guides:
+      - Support Agent Demo: guides/support-agent-demo.md
       - Claude Desktop: guides/claude-desktop.md
       - LangChain: guides/langchain.md
       - OpenAI SDK: guides/openai-sdk.md

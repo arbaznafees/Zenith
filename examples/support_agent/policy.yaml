@@ -1,0 +1,74 @@
+version: "1.0"
+policy_id: "support-agent-demo"
+default_action: "BLOCK"
+builtin_shields: true
+audit_log: "zenith_audit.jsonl"
+
+tools:
+  lookup_customer:
+    category: "database"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "allow-readonly-select"
+          condition: "sql_is_single_select(args.query)"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "HIGH"
+          message: "Only single SELECT queries are permitted."
+
+  send_email:
+    category: "email"
+    mode: "deterministic"
+    shields:
+      injection:
+        fields: ["subject"]
+    tier1:
+      rules:
+        - id: "internal-domain-whitelist"
+          condition: "email_domains_all_in(args.to, ['company.com', 'support.company.com'])"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "HIGH"
+          message: "Outbound email is restricted to company.com and support.company.com."
+
+  issue_refund:
+    category: "payments"
+    value_field: "amount_cents"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "allow-small-refund"
+          condition: "args.amount_cents <= 10000"
+          action: "ALLOW"
+          risk_level: "LOW"
+          message: "Automated refund under $100."
+        - id: "require-approval-large-refund"
+          condition: "args.amount_cents > 10000"
+          action: "REQUIRE_APPROVAL"
+          risk_level: "HIGH"
+          message: "Refund over $100 requires human approval."
+
+  read_file:
+    category: "filesystem"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "allow-safe-kb-read"
+          condition: "is_safe_path(args.path)"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "MEDIUM"
+          message: "Only safe relative paths are permitted."
+
+  fetch_url:
+    category: "network"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "allow-public-urls"
+          condition: "is_public_url(args.url)"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "HIGH"
+          message: "Only public HTTP(S) URLs are permitted."

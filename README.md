@@ -56,7 +56,7 @@ zenith gateway --privacy-policy privacy.yaml --policy zenith.yaml --host 127.0.0
 
 Point any OpenAI-compatible client at `http://127.0.0.1:8787/v1` and inspect `zenith_audit.jsonl` with `zenith audit-verify`. See [docs/getting-started.md](docs/getting-started.md) for the full walkthrough.
 
-Runnable examples: [decorator_basic.py](examples/decorator_basic.py), [privacy_protect.py](examples/privacy_protect.py), [mcp_claude_desktop.json](examples/mcp_claude_desktop.json), and [gateway_openai_sdk.py](examples/gateway_openai_sdk.py).
+Runnable examples: [decorator_basic.py](examples/decorator_basic.py), [privacy_protect.py](examples/privacy_protect.py), [mcp_claude_desktop.json](examples/mcp_claude_desktop.json), [gateway_openai_sdk.py](examples/gateway_openai_sdk.py), and the [before/after support agent demo](examples/support_agent/README.md) (`python -m examples.support_agent.run_attacks`).
 
 ## Rolling out safely
 
