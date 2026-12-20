@@ -35,6 +35,37 @@ app = typer.Typer(
     help="Developer-first runtime security & task-bound authorization for AI agents.",
     add_completion=False,
 )
+def _get_package_version() -> str:
+    try:
+        from importlib.metadata import version
+
+        return version("zenith-ai")
+    except Exception:
+        from zenith import __version__
+
+        return __version__
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"zenith-ai {_get_package_version()}")
+        raise typer.Exit()
+
+
+@app.callback()
+def _root_callback(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        help="Show package version and exit.",
+        callback=_version_callback,
+        is_eager=True,
+    ),
+) -> None:
+    """Zenith CLI."""
+
+
 console = Console()
 
 SAMPLE_POLICY = """# Zenith Security Policy
@@ -315,7 +346,7 @@ def trace(
     out: str = typer.Option("generated_zenith.yaml", "--out", "-o", help="Output path for inferred zenith.yaml policy"),
     command: Optional[str] = typer.Option(None, "--command", "-c", help="Command to run under observation"),
 ) -> None:
-    """Run an agent or tool under observation and infer a hardened zenith.yaml security policy."""
+    """Run an agent or tool under observation and infer a draft zenith.yaml policy."""
     import subprocess
 
     from zenith.proxy.tracer import PolicyTracer
@@ -349,7 +380,7 @@ def trace(
 
 @app.command()
 def demo() -> None:
-    """Run an interactive live demonstration of Zenith blocking an indirect prompt injection attack."""
+    """Run a scripted demonstration of Zenith evaluating allow, block, and approval decisions."""
 
     console.print(
         Panel(
@@ -473,7 +504,7 @@ def report(
     today: bool = typer.Option(False, "--today", help="Filter report for today's activity only"),
     open_browser: bool = typer.Option(False, "--open", help="Open generated report in browser"),
 ) -> None:
-    """Generate a sleek, dark-mode, zero-dependency static HTML security dashboard."""
+    """Generate a static HTML audit report from a JSONL audit log."""
     import webbrowser
 
     from zenith.cli.report import generate_html_report

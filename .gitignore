@@ -27,6 +27,7 @@ zenith_report.html
 # Environments
 .env
 .venv
+v/
 env/
 venv/
 .zenith/
