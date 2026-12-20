@@ -319,6 +319,8 @@ def test_non_stream_behavior_unchanged(tmp_path):
 
 
 def test_optional_openai_sdk_streaming_and_non_streaming(tmp_path):
+    import asyncio
+
     openai = pytest.importorskip("openai")
     import httpx
 
@@ -334,12 +336,28 @@ def test_optional_openai_sdk_streaming_and_non_streaming(tmp_path):
         }
 
     app = _make_app(tmp_path, upstream)
-    http_client = httpx.Client(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
-    client = openai.OpenAI(base_url="http://testserver/v1", api_key="test", http_client=http_client)
 
-    ns = client.chat.completions.create(model="gpt-4o-mini", messages=[{"role": "user", "content": "hi"}], stream=False)
-    assert ns.choices[0].message.content == "hello sdk"
+    async def _run() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as http_client:
+            client = openai.AsyncOpenAI(base_url="http://testserver/v1", api_key="test", http_client=http_client)
+            ns = await client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": "hi"}],
+                stream=False,
+            )
+            assert ns.choices[0].message.content == "hello sdk"
 
-    st = client.chat.completions.create(model="gpt-4o-mini", messages=[{"role": "user", "content": "hi"}], stream=True)
-    collected = "".join(chunk.choices[0].delta.content or "" for chunk in st if chunk.choices)
-    assert collected == "hello sdk"
+            st = await client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": "hi"}],
+                stream=True,
+            )
+            parts: List[str] = []
+            async for chunk in st:
+                if chunk.choices and chunk.choices[0].delta.content:
+                    parts.append(chunk.choices[0].delta.content)
+            assert "".join(parts) == "hello sdk"
+
+    asyncio.run(_run())
