@@ -1156,6 +1156,16 @@ def bench_latency(
     run_latency_benchmark(iterations=iterations)
 
 
+@app.command("bench-gateway")
+def bench_gateway(
+    requests: int = typer.Option(64, "--requests", "-n", help="Number of requests per concurrency level"),
+) -> None:
+    """Measure gateway added latency and throughput at 1, 8, and 32 concurrent clients."""
+    from zenith.cli.benchmark import run_gateway_benchmark
+
+    run_gateway_benchmark(requests=requests)
+
+
 def main() -> None:
     """Console script entry point with explicit prog_name."""
     from zenith.core.errors import format_friendly_error, is_debug_enabled

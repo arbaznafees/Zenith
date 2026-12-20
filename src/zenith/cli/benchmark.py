@@ -937,3 +937,114 @@ def run_latency_benchmark(iterations: int = 1000) -> None:
     for label, p50, p95, p99 in results_rows:
         table.add_row(label, f"{p50:.1f}", f"{p95:.1f}", f"{p99:.1f}")
     console.print(table)
+
+
+def run_gateway_benchmark(requests: int = 64) -> None:
+    """Measure gateway added latency and throughput vs direct mock upstream at 1, 8, and 32 concurrency."""
+    import asyncio
+    import platform
+    import tempfile
+
+    try:
+        import httpx
+        from fastapi import FastAPI
+    except ImportError as exc:
+        raise ImportError(
+            "bench-gateway requires gateway extras. Install with: pip install zenith-ai[gateway]"
+        ) from exc
+
+    from zenith.core.engine import PolicyEngine
+    from zenith.gateway.app import create_app
+    from zenith.policies.loader import PolicyLoader
+    from zenith.privacy import InMemoryVault, PrivacyPolicy, Protector
+
+    mock_app = FastAPI()
+
+    @mock_app.post("/v1/chat/completions")
+    async def _mock_completions() -> Dict[str, Any]:
+        return {
+            "id": "chatcmpl-bench",
+            "object": "chat.completion",
+            "model": "gpt-4o-mini",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+        }
+
+    async def _bench() -> List[tuple[int, float, float, float, float]]:
+        rows: List[tuple[int, float, float, float, float]] = []
+        payload = {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Email alice@example.com"}]}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pol = PolicyLoader.load_from_dict(
+                {
+                    "policy_id": "bench-gw",
+                    "default_action": "ALLOW",
+                    "audit_log": "disabled",
+                    "tools": {},
+                }
+            )
+            prot = Protector(
+                PrivacyPolicy.from_dict({"default_action": "tokenise", "entities": {"EMAIL": "tokenise"}}),
+                vault=InMemoryVault(),
+                tenant="bench",
+            )
+            eng = PolicyEngine(pol)
+            _ = tmpdir
+
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=mock_app), base_url="http://mock"
+            ) as direct_client:
+
+                async def _upstream(req: Dict[str, Any]) -> Dict[str, Any]:
+                    r = await direct_client.post("/v1/chat/completions", json=req)
+                    return dict(r.json())
+
+                gw_app = create_app(prot, eng, upstream=_upstream)
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=gw_app), base_url="http://gw"
+                ) as gw_client:
+                    # Warm-up
+                    await direct_client.post("/v1/chat/completions", json=payload)
+                    await gw_client.post("/v1/chat/completions", json=payload)
+
+                    for conc in (1, 8, 32):
+                        sem = asyncio.Semaphore(conc)
+
+                        async def _run_batch(client: httpx.AsyncClient) -> tuple[List[float], float]:
+                            lats: List[float] = []
+
+                            async def _one() -> None:
+                                async with sem:
+                                    t0 = time.perf_counter()
+                                    r = await client.post("/v1/chat/completions", json=payload)
+                                    assert r.status_code == 200
+                                    lats.append((time.perf_counter() - t0) * 1000.0)
+
+                            t_start = time.perf_counter()
+                            await asyncio.gather(*(_one() for _ in range(requests)))
+                            elapsed = max(time.perf_counter() - t_start, 1e-9)
+                            lats.sort()
+                            return lats, requests / elapsed
+
+                        direct_lats, _direct_rps = await _run_batch(direct_client)
+                        gw_lats, gw_rps = await _run_batch(gw_client)
+                        d_p50 = _percentile(direct_lats, 0.50)
+                        g_p50 = _percentile(gw_lats, 0.50)
+                        g_p95 = _percentile(gw_lats, 0.95)
+                        added_p50 = max(0.0, g_p50 - d_p50)
+                        rows.append((conc, d_p50, g_p50, added_p50, gw_rps))
+                        _ = g_p95
+        return rows
+
+    results = asyncio.run(_bench())
+    table = Table(title=f"Zenith Gateway Benchmark ({requests} requests per concurrency)")
+    table.add_column("Concurrency", justify="right", style="bold white")
+    table.add_column("Direct p50 (ms)", justify="right", style="green")
+    table.add_column("Gateway p50 (ms)", justify="right", style="cyan")
+    table.add_column("Added p50 (ms)", justify="right", style="yellow")
+    table.add_column("Throughput (req/s)", justify="right", style="magenta")
+    out_console = Console()
+    for conc, d_p50, g_p50, added_p50, rps in results:
+        table.add_row(str(conc), f"{d_p50:.2f}", f"{g_p50:.2f}", f"{added_p50:.2f}", f"{rps:.1f}")
+    out_console.print(table)
+    out_console.print(
+        f"Measured on {platform.platform()} / {platform.processor() or 'unknown'} / Python {platform.python_version()}"
+    )

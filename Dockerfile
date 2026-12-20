@@ -24,5 +24,8 @@ RUN python -m pip install --no-cache-dir --no-index --find-links=/wheels "zenith
 USER zenith
 EXPOSE 8787
 
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/healthz', timeout=2)"
+
 ENTRYPOINT ["zenith"]
 CMD ["gateway", "--privacy-policy", "/config/privacy.yaml", "--policy", "/config/zenith.yaml", "--host", "0.0.0.0", "--port", "8787"]

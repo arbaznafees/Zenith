@@ -120,7 +120,7 @@ def create_app(
         ) from e
 
     cfg = config or GatewayConfig()
-    metrics_reg = metrics if metrics is not None else engine.metrics
+    metrics_reg = metrics if metrics is not None else (engine.metrics if engine is not None else MetricsRegistry())
     if not cfg.api_keys:
         logger.warning(
             "Zenith gateway created with empty api_keys (unauthenticated). "
@@ -153,6 +153,22 @@ def create_app(
     def _json_reply(status_code: int, content: Dict[str, Any]) -> JSONResponse:
         metrics_reg.inc_gateway_request(str(status_code))
         return JSONResponse(status_code=status_code, content=content)
+
+    @app.get("/healthz")
+    async def healthz() -> JSONResponse:
+        return JSONResponse(status_code=200, content={"status": "ok"})
+
+    @app.get("/readyz")
+    async def readyz() -> JSONResponse:
+        ready = (
+            protector is not None
+            and getattr(protector, "vault", None) is not None
+            and engine is not None
+            and getattr(engine, "policy", None) is not None
+        )
+        if not ready:
+            return JSONResponse(status_code=503, content={"status": "not_ready"})
+        return JSONResponse(status_code=200, content={"status": "ready"})
 
     @app.get("/metrics")
     async def get_metrics(request: Request) -> Response:
