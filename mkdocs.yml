@@ -42,6 +42,7 @@ nav:
       - Operations: operations.md
       - Compatibility: compatibility.md
       - Comparison: comparison.md
+      - API Stability: api-stability.md
       - Troubleshooting: troubleshooting.md
       - Privacy Reference: privacy.md
   - Concepts:
