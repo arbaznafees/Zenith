@@ -189,12 +189,14 @@ def init(
     target_dir = Path(dir_path or ".")
     target_dir.mkdir(parents=True, exist_ok=True)
     pol_path = target_dir / "zenith.yaml"
+    priv_path = target_dir / "privacy.yaml"
+    env_example_path = target_dir / ".env.example"
     sig_path = target_dir / "zenith.yaml.sig"
     keys_dir = target_dir / ".zenith" / "keys"
-    priv_path = keys_dir / "private.pem"
+    priv_key_path = keys_dir / "private.pem"
     pub_path = keys_dir / "public.pem"
 
-    existing = [p for p in (pol_path, sig_path, priv_path, pub_path) if p.exists()]
+    existing = [p for p in (pol_path, sig_path, priv_key_path, pub_path) if p.exists()]
     if existing and not force:
         console.print(
             f"[red]Error:[/red] Refusing to overwrite existing file(s): "
@@ -207,8 +209,36 @@ def init(
     )
     pol_path.write_text(yaml_text, encoding="utf-8")
 
+    if force or not priv_path.exists():
+        priv_path.write_text(
+            "# Zenith Privacy Policy\n"
+            'default_action: "tokenise"\n'
+            "entities:\n"
+            '  EMAIL: "tokenise"\n'
+            '  PHONE: "mask"\n'
+            '  AADHAAR: "block"\n'
+            '  PAN: "redact"\n'
+            '  API_SECRET: "block"\n',
+            encoding="utf-8",
+        )
+
+    if force or not env_example_path.exists():
+        env_example_path.write_text(
+            "# Zenith Gateway & Proxy Environment Variables (replace placeholders before use)\n"
+            "ZENITH_UPSTREAM_URL=https://api.openai.com/v1  # Upstream OpenAI-compatible base URL\n"
+            "ZENITH_UPSTREAM_API_KEY=your-upstream-api-key-here  # Upstream LLM provider API key\n"
+            "ZENITH_MODE=enforce  # Policy mode: enforce or monitor\n"
+            "ZENITH_SIGNING_KEY=  # Optional HMAC key for policy signing/verification\n"
+            "ZENITH_AUDIT_KEY=  # Optional HMAC key for audit ledger MACs\n"
+            "ZENITH_APPROVAL_KEY=  # Optional HMAC key for file-based approval queue\n"
+            "ZENITH_CONTEXT_SECRET=  # Optional HMAC secret for TaskContext signatures\n"
+            "GEMINI_API_KEY=  # Optional API key for Tier 2 Gemini semantic verification\n"
+            "ZENITH_DEBUG=0  # Set to 1 to show full Python tracebacks on CLI errors\n",
+            encoding="utf-8",
+        )
+
     keys_dir.mkdir(parents=True, exist_ok=True)
-    generate_ed25519_keypair(priv_path, pub_path)
+    generate_ed25519_keypair(priv_key_path, pub_path)
     if sys.platform == "win32":
         import getpass
         import shutil
@@ -220,7 +250,7 @@ def init(
             try:
                 user = os.environ.get("USERNAME") or getpass.getuser()
                 ic_res = subprocess.run(
-                    [icacls_exe, str(priv_path), "/inheritance:r", "/grant:r", f"{user}:F"],
+                    [icacls_exe, str(priv_key_path), "/inheritance:r", "/grant:r", f"{user}:F"],
                     capture_output=True,
                     text=True,
                     check=False,
@@ -233,36 +263,80 @@ def init(
             console.print(f"[yellow]{perm_note}[/yellow]")
     else:
         try:
-            os.chmod(priv_path, 0o600)
+            os.chmod(priv_key_path, 0o600)
             perm_note = "private key 0600"
         except OSError:
             perm_note = "Key permissions are best-effort on this OS"
             console.print(f"[yellow]{perm_note}[/yellow]")
-    sign_policy(pol_path, private_key_pem=priv_path.read_bytes())
+    sign_policy(pol_path, private_key_pem=priv_key_path.read_bytes())
 
     gitignore_path = target_dir / ".gitignore"
-    ignore_entry = ".zenith/keys/"
+    ignore_entries = [".zenith/keys/", ".env"]
     if gitignore_path.exists():
         existing_gi = gitignore_path.read_text(encoding="utf-8")
         lines = [ln.strip() for ln in existing_gi.splitlines()]
-        if ignore_entry not in lines:
+        to_add = [e for e in ignore_entries if e not in lines]
+        if to_add:
             sep = "" if (not existing_gi or existing_gi.endswith("\n")) else "\n"
-            gitignore_path.write_text(existing_gi + sep + ignore_entry + "\n", encoding="utf-8")
+            gitignore_path.write_text(existing_gi + sep + "\n".join(to_add) + "\n", encoding="utf-8")
     else:
-        gitignore_path.write_text(ignore_entry + "\n", encoding="utf-8")
+        gitignore_path.write_text("\n".join(ignore_entries) + "\n", encoding="utf-8")
 
     console.print(
         Panel(
             f"[green]Initialized signed '{tpl_name}' policy at [bold]{pol_path.resolve()}[/bold][/green]\n"
+            f"Privacy:   {priv_path.resolve()}\n"
+            f"Env file:  {env_example_path.resolve()}\n"
             f"Keys:      {keys_dir.resolve()} ({perm_note}, ignored in .gitignore)\n"
             f"Signature: {sig_path.resolve()}\n\n"
-            "[bold]Next steps (roll out safely):[/bold]\n"
-            "  1. Start in monitor mode: [bold cyan]set ZENITH_MODE=monitor[/bold cyan] (POSIX: export ZENITH_MODE=monitor)\n"
-            "  2. Review what would be blocked: [bold cyan]zenith monitor-report zenith_audit.jsonl[/bold cyan]\n"
-            "  3. Switch to enforce mode: [bold cyan]set ZENITH_MODE=enforce[/bold cyan]",
+            "[bold]Next commands:[/bold]\n"
+            "  1. Check setup: [bold cyan]zenith doctor[/bold cyan]\n"
+            "  2. Run simulation: [bold cyan]zenith demo[/bold cyan]\n"
+            "  3. Start gateway: [bold cyan]zenith gateway --privacy-policy privacy.yaml --policy zenith.yaml[/bold cyan]\n\n"
+            "[bold]Safe rollout (monitor mode):[/bold]\n"
+            "  [bold cyan]set ZENITH_MODE=monitor[/bold cyan] (POSIX: export ZENITH_MODE=monitor)\n"
+            "  [bold cyan]zenith monitor-report zenith_audit.jsonl[/bold cyan]\n"
+            "  [bold cyan]set ZENITH_MODE=enforce[/bold cyan]",
             title="Zenith Sentinel",
         )
     )
+
+
+@app.command()
+def doctor(
+    policy: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to zenith.yaml policy file"),
+    privacy_policy: str = typer.Option("privacy.yaml", "--privacy-policy", help="Path to privacy.yaml policy file"),
+    json_output: bool = typer.Option(False, "--json", help="Emit diagnostic results as JSON"),
+    check_upstream: bool = typer.Option(
+        False, "--check-upstream", help="Perform a short-timeout network check against ZENITH_UPSTREAM_URL"
+    ),
+) -> None:
+    """Check local Zenith configuration, dependencies, keys, and audit integrity."""
+    from zenith.core.doctor import run_doctor
+
+    checks = run_doctor(
+        policy_path=Path(policy),
+        privacy_policy_path=Path(privacy_policy),
+        check_upstream=check_upstream,
+    )
+    has_fail = any(c.status == "FAIL" for c in checks)
+
+    if json_output:
+        typer.echo(json.dumps([c.to_dict() for c in checks], indent=2))
+        raise typer.Exit(1 if has_fail else 0)
+
+    table = Table(title="Zenith Doctor", show_header=True, header_style="bold")
+    table.add_column("Status", width=8)
+    table.add_column("Check", width=22)
+    table.add_column("Details")
+    table.add_column("Fix")
+    style_map = {"PASS": "bold green", "WARN": "bold yellow", "FAIL": "bold red"}
+    for chk in checks:
+        st = style_map.get(chk.status, "white")
+        table.add_row(f"[{st}]{chk.status}[/{st}]", chk.name, chk.message, chk.fix or "-")
+    console.print(table)
+    if has_fail:
+        raise typer.Exit(1)
 
 
 @app.command()
