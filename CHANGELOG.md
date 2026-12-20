@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0] - 2026-12-20
+### Added
+- **MCP Tool Allow-Lists & `inputSchema` Pinning (`zenith.proxy.mcp_stdio`):**
+  - Added optional `mcp.servers.<name>.allowed_tools` (exact names or `fnmatch` globs) and `deny_unlisted` in `zenith.yaml` to filter `tools/list` responses and block unlisted `tools/call` requests (`mcp-tool-not-allowed`, with `monitor` mode logging).
+  - Enforced strict case-sensitive, NFKC, ASCII, and whitespace normalization on MCP tool names to prevent allow-list bypasses.
+  - Extended `--pin-file` persistence to pin canonical `inputSchema` SHA-256 hashes alongside tool fingerprints, with backward-compatible upgrade of legacy pin files.
+
 ## [0.5.0] - 2026-12-20
 ### Added
 - **Monitor Mode (`enforce` / `monitor`) & `zenith monitor-report`:**

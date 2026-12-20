@@ -13,12 +13,14 @@ Security properties enforced:
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
 import subprocess
 import sys
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set
 
@@ -41,6 +43,13 @@ def compute_tool_fingerprint(tool: Dict[str, Any]) -> str:
         "annotations": tool.get("annotations", {}),
     }
     dumped = json.dumps(canonical, sort_keys=True)
+    return hashlib.sha256(dumped.encode("utf-8")).hexdigest()
+
+
+def compute_input_schema_fingerprint(tool: Dict[str, Any]) -> str:
+    """Compute a deterministic SHA-256 hex digest of a tool's canonical-JSON inputSchema."""
+    schema = tool.get("inputSchema", {})
+    dumped = json.dumps(schema, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(dumped.encode("utf-8")).hexdigest()
 
 
@@ -75,6 +84,7 @@ class MCPStdioProxy:
         allow_tools: Optional[Iterable[str]] = None,
         deny_tools: Optional[Iterable[str]] = None,
         mode: Optional[str] = None,
+        server_name: str = "default",
     ):
         self.engine = PolicyEngine(policy, mode=mode)
         if self.engine.mode == "monitor":
@@ -83,6 +93,10 @@ class MCPStdioProxy:
         self.pin_file: Optional[Path] = Path(pin_file) if pin_file else None
         self.allow_tools: Optional[Set[str]] = set(allow_tools) if allow_tools is not None else None
         self.deny_tools: Set[str] = set(deny_tools) if deny_tools is not None else set()
+        self.server_name = server_name
+        self._mcp_server_cfg = (
+            policy.mcp.servers.get(server_name) if getattr(policy, "mcp", None) is not None and policy.mcp else None
+        )
 
         self.taint_state = TaintState()
         self._stdout_lock = threading.Lock()
@@ -90,6 +104,8 @@ class MCPStdioProxy:
 
         # Tool name -> SHA-256 fingerprint pinned on initial tools/list (optionally persisted)
         self.tool_fingerprints: Dict[str, str] = {}
+        # Tool name -> SHA-256 of canonical inputSchema
+        self.tool_schema_pins: Dict[str, str] = {}
         # Set of tool names detected as containing prompt-injection payloads
         self.poisoned_tools: Set[str] = set()
         # Set of tool names that failed rug-pull verification this session
@@ -99,9 +115,32 @@ class MCPStdioProxy:
             try:
                 loaded = json.loads(self.pin_file.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict):
-                    self.tool_fingerprints = {str(k): str(v) for k, v in loaded.items()}
+                    for k, v in loaded.items():
+                        name_str = str(k)
+                        if isinstance(v, str):
+                            # Backward-compatible load of old string-only pin format
+                            self.tool_fingerprints[name_str] = v
+                        elif isinstance(v, dict):
+                            if "fingerprint" in v:
+                                self.tool_fingerprints[name_str] = str(v["fingerprint"])
+                            if "input_schema_sha256" in v and v["input_schema_sha256"]:
+                                self.tool_schema_pins[name_str] = str(v["input_schema_sha256"])
             except Exception as e:
                 sys.stderr.write(f"[zenith-mcp] Warning: failed to load pin file {self.pin_file}: {e}\n")
+
+    def _is_tool_allowed_by_policy(self, tool_name: str) -> bool:
+        """Check policy.mcp.servers[server_name].allowed_tools with strict name normalization."""
+        cfg = self._mcp_server_cfg
+        if cfg is None or cfg.allowed_tools is None:
+            return True
+        if tool_name != tool_name.strip() or not tool_name.isascii():
+            return False
+        if unicodedata.normalize("NFKC", tool_name) != tool_name:
+            return False
+        for pattern in cfg.allowed_tools:
+            if fnmatch.fnmatchcase(tool_name, pattern):
+                return True
+        return not cfg.deny_unlisted
 
     def _save_pins(self) -> None:
         if self.pin_file is None:
@@ -109,7 +148,13 @@ class MCPStdioProxy:
         try:
             self.pin_file.parent.mkdir(parents=True, exist_ok=True)
             tmp = Path(str(self.pin_file) + ".tmp")
-            tmp.write_text(json.dumps(self.tool_fingerprints, indent=2, sort_keys=True), encoding="utf-8")
+            payload: Dict[str, Dict[str, str]] = {}
+            for name, fp in self.tool_fingerprints.items():
+                entry: Dict[str, str] = {"fingerprint": fp}
+                if name in self.tool_schema_pins:
+                    entry["input_schema_sha256"] = self.tool_schema_pins[name]
+                payload[name] = entry
+            tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
             os.replace(tmp, self.pin_file)
         except Exception as e:
             sys.stderr.write(f"[zenith-mcp] Warning: failed to persist pin file {self.pin_file}: {e}\n")
@@ -169,6 +214,43 @@ class MCPStdioProxy:
                 -32001,
                 f"Zenith Security Violation: Action '{tool_name}' is not in --allow-tools.",
                 {"tool_name": tool_name},
+            )
+        if not self._is_tool_allowed_by_policy(tool_name):
+            reason = f"MCP tool '{tool_name}' is not allowed by policy mcp.servers.{self.server_name}.allowed_tools."
+            if self.engine.mode == "monitor":
+                self.engine.audit_logger.log(
+                    decision=Decision.ALLOW,
+                    tool_name=tool_name,
+                    args=tool_args,
+                    reason=reason,
+                    risk_level=RiskLevel.HIGH,
+                    latency_us=0.0,
+                    rule_id="mcp-tool-not-allowed",
+                    policy_id=self.engine.policy.policy_id,
+                    policy_sha256=self.engine.policy.policy_sha256,
+                    mode="monitor",
+                    would_block=True,
+                    would_have="BLOCK",
+                )
+                return None
+            self.engine.audit_logger.log(
+                decision=Decision.BLOCK,
+                tool_name=tool_name,
+                args=tool_args,
+                reason=reason,
+                risk_level=RiskLevel.HIGH,
+                latency_us=0.0,
+                rule_id="mcp-tool-not-allowed",
+                policy_id=self.engine.policy.policy_id,
+                policy_sha256=self.engine.policy.policy_sha256,
+                mode="enforce",
+                would_block=False,
+            )
+            return _jsonrpc_error(
+                msg_id,
+                -32001,
+                f"Zenith Security Violation: {reason}",
+                {"tool_name": tool_name, "rule_id": "mcp-tool-not-allowed"},
             )
 
         # Untrusted client _meta is logged for visibility only, NEVER used for authorization
@@ -331,6 +413,9 @@ class MCPStdioProxy:
 
                 tool_name = str(tool.get("name", "unknown"))
 
+                if not self._is_tool_allowed_by_policy(tool_name):
+                    continue
+
                 # Scan entire tool definition (description, title, schemas, annotations, nested descriptions)
                 taint_hit = self.engine.taint_detector.scan_output(tool)
                 if taint_hit:
@@ -339,9 +424,13 @@ class MCPStdioProxy:
                     continue
 
                 fp = compute_tool_fingerprint(tool)
+                schema_fp = compute_input_schema_fingerprint(tool)
                 with self._state_lock:
                     if tool_name in self.tool_fingerprints:
-                        if self.tool_fingerprints[tool_name] != fp:
+                        schema_mismatch = (
+                            tool_name in self.tool_schema_pins and self.tool_schema_pins[tool_name] != schema_fp
+                        )
+                        if self.tool_fingerprints[tool_name] != fp or schema_mismatch:
                             self.mutated_tools.add(tool_name)
                             self.engine.audit_logger.log(
                                 decision=Decision.BLOCK,
@@ -367,8 +456,12 @@ class MCPStdioProxy:
                                     },
                                 )
                             )
+                        if tool_name not in self.tool_schema_pins:
+                            self.tool_schema_pins[tool_name] = schema_fp
+                            pins_updated = True
                     else:
                         self.tool_fingerprints[tool_name] = fp
+                        self.tool_schema_pins[tool_name] = schema_fp
                         pins_updated = True
                         if self.pin_file is not None:
                             sys.stderr.write(

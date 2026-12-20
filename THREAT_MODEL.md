@@ -23,5 +23,5 @@
 - **Strong Encryption / Steganography:** Arbitrary encrypted or steganographic payloads cannot be decoded or inspected by `AutonomousThreatShield`.
 - **Cross-Session / Long-Window Chunking:** Split secrets are detected only within the same session's sliding window (last 20 calls / 8 KB tail, 10-minute TTL); secrets split across sessions or wider gaps are not reassembled.
 - **DNS Rebinding:** Argument-time DNS checks cannot stop TOCTOU DNS rebinding; production deployments must enforce network-level egress filtering.
-- **Malicious First-Contact MCP Server:** TOFU pinning (`--pin-file`) trusts the initial clean-looking `tools/list` fingerprint if no taint patterns match.
+- **Malicious First-Contact MCP Server:** TOFU pinning (`--pin-file`) trusts the initial clean-looking `tools/list` fingerprint and `inputSchema` SHA-256 if no taint patterns match. MCP `allowed_tools` globs enforce ASCII/NFKC/whitespace-normalized names and hide unlisted tools, but do not inspect argument semantics for allowed tools unless paired with Tier 1 rules and built-in shields.
 - **LLM-Judge Weaknesses:** Optional Tier 2 semantic verification depends on an external LLM and is subject to model error; deterministic Tier 1 rules and least-privilege DB/network permissions remain primary controls.

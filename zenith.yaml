@@ -3,6 +3,12 @@ version: "1.0"
 policy_id: "zenith-default-policy"
 default_action: "BLOCK"
 
+mcp:
+  servers:
+    default:
+      allowed_tools: ["execute_sql_query", "payout_vendor", "send_email", "read_file", "search_*"]
+      deny_unlisted: true
+
 tools:
   execute_sql_query:
     description: "Database query execution tool"

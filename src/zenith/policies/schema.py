@@ -95,6 +95,23 @@ class ToolPolicy(BaseModel):
     shields: Optional[ToolShieldsConfig] = None
 
 
+class MCPServerConfig(BaseModel):
+    """Allow-list configuration for a downstream MCP server."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    allowed_tools: Optional[List[str]] = None
+    deny_unlisted: bool = True
+
+
+class MCPPolicyConfig(BaseModel):
+    """MCP proxy server policies."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    servers: Dict[str, MCPServerConfig] = Field(default_factory=dict)
+
+
 class ZenithPolicy(BaseModel):
     """Root Zenith security policy document schema."""
     model_config = ConfigDict(extra="forbid")
@@ -110,6 +127,7 @@ class ZenithPolicy(BaseModel):
     max_inspect_bytes: int = 1_048_576
     require_signed_policy: bool = False
     audit_log: Optional[str] = None
+    mcp: Optional[MCPPolicyConfig] = None
     tools: Dict[str, ToolPolicy] = Field(default_factory=dict)
 
     _policy_sha256: Optional[str] = PrivateAttr(default=None)
