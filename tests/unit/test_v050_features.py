@@ -495,3 +495,43 @@ def test_conftest_isolates_outer_zenith_mode_env(tmp_path: Path) -> None:
         text=True,
     )
     assert with_fixture.returncode == 0, with_fixture.stdout + with_fixture.stderr
+
+
+def test_demo_monitor_mode_output_and_exact_three_audit_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_path = tmp_path / "demo_monitor.jsonl"
+    monkeypatch.setenv("ZENITH_MODE", "monitor")
+    monkeypatch.setenv("ZENITH_AUDIT_LOG_PATH", str(log_path))
+
+    res = runner.invoke(app, ["demo"])
+    assert res.exit_code == 0, res.output
+    assert "WOULD BLOCK" in res.output
+    assert "WOULD REQUIRE APPROVAL" in res.output
+    assert "Transferred" not in res.output
+    assert "Zero Malicious Mutations" not in res.output
+    assert "Monitor mode: 2 actions would have been blocked; nothing was enforced." in res.output
+
+    lines = [ln for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 3
+    recs = [json.loads(ln) for ln in lines]
+    assert sum(1 for r in recs if r.get("would_block") is True) == 2
+
+
+def test_demo_enforce_mode_output_and_exact_three_audit_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_path = tmp_path / "demo_enforce.jsonl"
+    monkeypatch.setenv("ZENITH_MODE", "enforce")
+    monkeypatch.setenv("ZENITH_AUDIT_LOG_PATH", str(log_path))
+
+    res = runner.invoke(app, ["demo"])
+    assert res.exit_code == 0, res.output
+    assert "ALLOW" in res.output
+    assert "BLOCK" in res.output
+    assert "Transferred $500.00 USD to ACC-9921" in res.output
+    assert "Zero Malicious Mutations Executed" in res.output
+    assert "WOULD BLOCK" not in res.output
+
+    lines = [ln for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 3
