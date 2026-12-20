@@ -3,7 +3,7 @@
 ## Production Checklist
 
 - Run `zenith doctor` and resolve every `FAIL`.
-- Keep `require_signed_policy: true` in `zenith.yaml` and sign every policy change with `zenith sign --policy zenith.yaml`.
+- Keep `require_signed_policy: true` in `zenith.yaml`, sign every policy change with `zenith sign --policy zenith.yaml`, and pin the public key via `ZENITH_PUBLIC_KEY` (stored outside the policy folder) rather than relying on `.zenith/keys/public.pem` auto-discovery.
 - Set `ZENITH_MODE=enforce` before handling live traffic.
 - Configure `GatewayConfig(api_keys=[...])` before binding the gateway to a non-localhost interface.
 - Use `https://` for `ZENITH_UPSTREAM_URL` in production.

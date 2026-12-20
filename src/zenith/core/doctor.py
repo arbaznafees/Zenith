@@ -161,11 +161,11 @@ def run_doctor(
 
     # 4. Policy signature
     sig_path = Path(f"{policy_path}.sig")
-    pub_candidates = [policy_path.parent / ".zenith" / "keys" / "public.pem", Path(".zenith/keys/public.pem")]
-    pub_path = next((p for p in pub_candidates if p.exists()), None)
+    pub_env = os.environ.get("ZENITH_PUBLIC_KEY", "").strip()
+    local_pub = policy_path.parent / ".zenith" / "keys" / "public.pem"
+    used_autodiscovery = (not pub_env) and local_pub.exists()
     require_sig = bool(loaded_policy and loaded_policy.require_signed_policy) or sig_path.exists()
     if require_sig:
-        pub_bytes = pub_path.read_bytes() if pub_path is not None else None
         hmac_key = os.environ.get("ZENITH_SIGNING_KEY")
         if not sig_path.exists():
             checks.append(
@@ -180,9 +180,20 @@ def run_doctor(
             policy_path,
             key=hmac_key,
             sig_path=str(sig_path),
-            public_key_pem=pub_bytes,
         ):
-            checks.append(DoctorCheck("policy_signature", "PASS", f"Signature verified ({sig_path})"))
+            if loaded_policy is not None and loaded_policy.require_signed_policy and used_autodiscovery:
+                checks.append(
+                    DoctorCheck(
+                        "policy_signature",
+                        "WARN",
+                        "Public key was auto-discovered next to the policy. Anyone who can write this folder "
+                        "can replace both. For production, pin the key with ZENITH_PUBLIC_KEY or store it "
+                        "outside the repo.",
+                        f"Set ZENITH_PUBLIC_KEY=/path/outside/repo/public.pem (verified {sig_path})",
+                    )
+                )
+            else:
+                checks.append(DoctorCheck("policy_signature", "PASS", f"Signature verified ({sig_path})"))
         else:
             checks.append(
                 DoctorCheck(

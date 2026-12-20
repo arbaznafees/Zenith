@@ -16,6 +16,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -26,6 +27,8 @@ from pydantic import ValidationError
 
 from zenith.core.exceptions import PolicyLoadError, PolicyTamperedError
 from zenith.policies.schema import ZenithPolicy
+
+logger = logging.getLogger("zenith.policies")
 
 
 def compute_policy_sha256(raw_bytes: bytes) -> str:
@@ -267,6 +270,7 @@ def verify_policy_signature(
             if pem_bytes is None:
                 local_pub = p.parent / ".zenith" / "keys" / "public.pem"
                 if local_pub.exists():
+                    logger.info("Auto-discovered policy public key at %s", local_pub)
                     pem_bytes = local_pub.read_bytes()
             if not pem_bytes:
                 return False
