@@ -53,13 +53,13 @@ class Detector(Protocol):
         ...
 
 
-_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,128}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b")
 _INDIAN_MOBILE_RE = re.compile(r"(?:\+91[\s-]?|(?<!\d)91[\s-])?[6-9]\d{4}[\s-]?\d{5}\b")
 _E164_PHONE_RE = re.compile(r"(?<!\w)\+[1-9]\d{6,14}\b")
 _PAN_RE = re.compile(r"\b[A-Z]{3}[ABCFGHLJPT][A-Z][0-9]{4}[A-Z]\b")
 _IFSC_RE = re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")
 _UPI_RE = re.compile(
-    r"\b[a-zA-Z0-9._-]{2,}@(?:okaxis|okhdfcbank|okicici|oksbi|ybl|ibl|axl|paytm|upi|apl|fbl|jupiteraxis)\b"
+    r"(?<![a-zA-Z0-9._-])[a-zA-Z0-9._-]{2,128}@(?:okaxis|okhdfcbank|okicici|oksbi|ybl|ibl|axl|paytm|upi|apl|fbl|jupiteraxis)\b"
 )
 _VOTER_ID_RE = re.compile(r"\b[A-Za-z]{3}[\s-]?[0-9]{7}\b")
 _VOTER_CONTEXT_RE = re.compile(r"(?i)\b(?:voter[\s_-]?id|epic|elector(?:al)?|election[\s_-]?id|voter\s+card)\b")

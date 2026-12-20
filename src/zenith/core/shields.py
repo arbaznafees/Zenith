@@ -44,7 +44,7 @@ _PATTERNS_SECRETS: List[Tuple[str, re.Pattern[str]]] = [
     (
         "Indian UPI ID",
         re.compile(
-            r"\b[a-zA-Z0-9._-]{2,}@(?:okaxis|okhdfcbank|okicici|oksbi|ybl|ibl|axl|paytm|upi|apl|fbl|jupiteraxis)\b"
+            r"(?<![a-zA-Z0-9._-])[a-zA-Z0-9._-]{2,128}@(?:okaxis|okhdfcbank|okicici|oksbi|ybl|ibl|axl|paytm|upi|apl|fbl|jupiteraxis)\b"
         ),
     ),
     ("Indian Mobile Number", re.compile(r"(?i)(?:mobile|phone|tel|contact|\+91)[\s:-]*(?:\+91[\s-]?)?[6-9]\d{9}\b")),
@@ -154,14 +154,21 @@ _VERHOEFF_P = (
 )
 
 
+def _extract_ascii_digits(text: str) -> str:
+    clean = text.replace(" ", "").replace("-", "")
+    if clean.isascii() and clean.isdigit():
+        return clean
+    return "".join(c for c in text if "0" <= c <= "9")
+
+
 def verhoeff_verify(num_str: str) -> bool:
     """Validate 12-digit Aadhaar number using the Verhoeff checksum."""
-    digits = [int(c) for c in num_str if c.isdigit()]
-    if len(digits) != 12 or digits[0] < 2:
+    clean = _extract_ascii_digits(num_str)
+    if len(clean) != 12 or clean[0] < "2":
         return False
     c = 0
-    for i, item in enumerate(reversed(digits)):
-        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][item]]
+    for i, ch in enumerate(reversed(clean)):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][int(ch)]]
     return c == 0
 
 
@@ -186,15 +193,15 @@ def gstin_verify(gstin: str) -> bool:
 
 def luhn_verify(card_str: str) -> bool:
     """Validate numeric string using the Luhn checksum algorithm."""
-    digits = [int(c) for c in card_str if c.isdigit()]
-    if not (13 <= len(digits) <= 19):
+    clean = _extract_ascii_digits(card_str)
+    if not (13 <= len(clean) <= 19):
         return False
-    if len(set(digits)) == 1:
+    if len(set(clean)) == 1:
         return False
 
     checksum = 0
-    reverse_digits = digits[::-1]
-    for i, d in enumerate(reverse_digits):
+    for i, ch in enumerate(reversed(clean)):
+        d = int(ch)
         if i % 2 == 1:
             d = d * 2
             if d > 9:
@@ -237,10 +244,16 @@ def _decode_escape_sequences(text: str) -> Optional[str]:
     return decoded if decoded != text else None
 
 
+_ASCII_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def _is_mostly_printable(decoded: str) -> bool:
     if not decoded:
         return False
-    printable = sum(1 for c in decoded if c.isprintable() or c in "\r\n\t")
+    if decoded.isascii():
+        ctrl = len(_ASCII_CTRL_RE.findall(decoded))
+        return ((len(decoded) - ctrl) / len(decoded)) >= 0.75
+    printable = sum(1 for c in decoded if c != "\ufffd" and (c.isprintable() or c in "\r\n\t"))
     return (printable / len(decoded)) >= 0.75
 
 
@@ -249,6 +262,7 @@ def extract_encoded_payloads(
     max_depth: int = 2,
     *,
     _budget: Optional[List[int]] = None,
+    _seen_raw: Optional[Set[str]] = None,
 ) -> List[Tuple[str, str]]:
     """Extract and recursively decode Base64/Base64url/Base32/Hex/escape/HTML payloads within CPU/memory budget."""
     if max_depth <= 0 or not text:
@@ -258,6 +272,7 @@ def extract_encoded_payloads(
     if budget[0] <= 0:
         return []
 
+    seen_raw = _seen_raw if _seen_raw is not None else set()
     decoded_results: List[Tuple[str, str]] = []
 
     # Process in 64 KB overlapping windows so >64 KB padding never hides encoded payloads
@@ -340,7 +355,8 @@ def extract_encoded_payloads(
         # 3. Hex candidates
         for m in _HEX_CANDIDATE_REGEX.finditer(chunk):
             hex_str = m.group(1)
-            if len(hex_str) % 2 == 0 and 16 <= len(hex_str) <= 65536:
+            if len(hex_str) % 2 == 0 and 16 <= len(hex_str) <= 65536 and hex_str not in seen_raw:
+                seen_raw.add(hex_str)
                 try:
                     raw_bytes = bytes.fromhex(hex_str)
                     if len(raw_bytes) >= 8 and len(raw_bytes) <= budget[0]:
@@ -350,7 +366,7 @@ def extract_encoded_payloads(
                             decoded_results.append(("Hex", decoded))
                             if max_depth > 1:
                                 decoded_results.extend(
-                                    extract_encoded_payloads(decoded, max_depth - 1, _budget=budget)
+                                    extract_encoded_payloads(decoded, max_depth - 1, _budget=budget, _seen_raw=seen_raw)
                                 )
                 except Exception:
                     pass
@@ -600,7 +616,11 @@ class AutonomousThreatShield:
             # 2. Obfuscation Defense: Inspect Base64, Base32, Hex, escapes, HTML decoded payloads
             if self._is_shield_active(tool_shields, "obfuscation", path):
                 encoded_payloads = extract_encoded_payloads(raw_val, max_depth=2)
+                seen_decoded: Set[str] = set()
                 for enc_type, decoded_text in encoded_payloads:
+                    if decoded_text in seen_decoded:
+                        continue
+                    seen_decoded.add(decoded_text)
                     norm_decoded = normalize_text(decoded_text)
                     sub_threat = self._evaluate_string(
                         norm_decoded, f"{path}[{enc_type}]", decoded_text, tool_shields=tool_shields
