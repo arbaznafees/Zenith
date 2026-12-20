@@ -149,6 +149,8 @@ class ZenithPolicy(BaseModel):
     max_inspect_bytes: int = 1_048_576
     require_signed_policy: bool = False
     audit_log: Optional[str] = None
+    audit_max_bytes: Optional[int] = Field(default=None, ge=1)
+    audit_max_segments: Optional[int] = Field(default=None, ge=1)
     approval: Optional[PolicyApprovalConfig] = None
     mcp: Optional[MCPPolicyConfig] = None
     tools: Dict[str, ToolPolicy] = Field(default_factory=dict)

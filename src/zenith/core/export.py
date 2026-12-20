@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from zenith import __version__
-from zenith.core.audit import verify_audit_log
+from zenith.core.audit import list_audit_segments, verify_audit_log
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@")
 _CSV_COLUMNS: Tuple[str, ...] = (
@@ -101,28 +101,29 @@ def load_filtered_audit_records(
     decision_norm = decision.strip().upper() if decision else None
 
     records: List[Dict[str, Any]] = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if not s:
-                continue
-            rec = json.loads(s)
-            if not isinstance(rec, dict):
-                continue
-            if decision_norm and str(rec.get("decision", "")).upper() != decision_norm:
-                continue
-            if tool and str(rec.get("tool_name", "")) != tool:
-                continue
-            if since_dt or until_dt:
-                raw_ts = rec.get("timestamp")
-                if not isinstance(raw_ts, str):
+    for _, seg_path in list_audit_segments(path):
+        with open(seg_path, "r", encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if not s:
                     continue
-                rec_dt = _parse_iso(raw_ts)
-                if since_dt and rec_dt < since_dt:
+                rec = json.loads(s)
+                if not isinstance(rec, dict):
                     continue
-                if until_dt and rec_dt > until_dt:
+                if decision_norm and str(rec.get("decision", "")).upper() != decision_norm:
                     continue
-            records.append(rec)
+                if tool and str(rec.get("tool_name", "")) != tool:
+                    continue
+                if since_dt or until_dt:
+                    raw_ts = rec.get("timestamp")
+                    if not isinstance(raw_ts, str):
+                        continue
+                    rec_dt = _parse_iso(raw_ts)
+                    if since_dt and rec_dt < since_dt:
+                        continue
+                    if until_dt and rec_dt > until_dt:
+                        continue
+                records.append(rec)
 
     return verified, records
 

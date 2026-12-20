@@ -83,3 +83,14 @@ WantedBy=multi-user.target
 - Store API keys and HMAC secrets (`ZENITH_UPSTREAM_API_KEY`, `ZENITH_SIGNING_KEY`, `ZENITH_AUDIT_KEY`, `ZENITH_APPROVAL_KEY`, `ZENITH_CONTEXT_SECRET`, `GEMINI_API_KEY`) in environment variables or a secret manager, never in `zenith.yaml` or `privacy.yaml`.
 - Keep `.env` and `.zenith/keys/` out of version control (both are added to `.gitignore` by `zenith init`).
 - Restrict `.zenith/keys/private.pem` to the service user (`chmod 600` on POSIX, `icacls` on Windows).
+
+## Audit Log Rotation and Retention
+
+Rotation is **off by default** (a single `zenith_audit.jsonl` file is used). To enable size-based rotation and segment retention:
+
+- **Environment variables:** `ZENITH_AUDIT_MAX_BYTES=<bytes>` and optional `ZENITH_AUDIT_MAX_SEGMENTS=<count>`.
+- **Policy YAML (`zenith.yaml`):** optional `audit_max_bytes` and `audit_max_segments` fields.
+
+When the active log exceeds `max_bytes`, Zenith rotates it to `<stem>.seg000001.jsonl`, `<stem>.seg000002.jsonl`, etc., and continues the SHA-256 hash chain across segments (`prev_hash` of the first entry in the new segment equals the last `entry_hash` of the previous segment). `zenith audit-verify` and `zenith audit-export` verify and read across all retained segments in order.
+
+> **Warning:** When `max_segments` is set, Zenith deletes only whole oldest segments and records a `retention` marker (`purged_count`, `retained_from_hash`, `first_retained_segment`) in `<log>.head`. Always set `ZENITH_AUDIT_KEY` so `<log>.head` is HMAC-protected; without `ZENITH_AUDIT_KEY`, someone with write access to `<log>.head` could forge a retention marker to hide deleted segments.

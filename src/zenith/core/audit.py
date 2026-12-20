@@ -22,7 +22,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from zenith.core.shields import mask_dlp_secrets
 from zenith.core.types import Decision, RiskLevel
@@ -172,6 +172,32 @@ def _compute_mac(key: str, payload: str) -> str:
     return hmac.new(key.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def _list_rotated_segments(log_path: Path) -> List[Tuple[int, Path]]:
+    """Return rotated segment files for `log_path` sorted by numeric segment index."""
+    parent = log_path.parent
+    if not parent.exists():
+        return []
+    seg_re = re.compile(rf"^{re.escape(log_path.stem)}\.seg(\d+){re.escape(log_path.suffix)}$")
+    found: List[Tuple[int, Path]] = []
+    for entry in parent.iterdir():
+        if not entry.is_file():
+            continue
+        m = seg_re.match(entry.name)
+        if m:
+            found.append((int(m.group(1)), entry))
+    found.sort(key=lambda item: item[0])
+    return found
+
+
+def list_audit_segments(log_path: Union[str, Path]) -> List[Tuple[Optional[int], Path]]:
+    """Return all existing audit segments in chronological order, ending with the active log if present."""
+    p = Path(log_path)
+    segments: List[Tuple[Optional[int], Path]] = [(idx, path) for idx, path in _list_rotated_segments(p)]
+    if p.exists():
+        segments.append((None, p))
+    return segments
+
+
 class AuditLogger:
     """Thread-safe and process-safe append-only structured JSONL logger with hash-chaining."""
 
@@ -182,6 +208,8 @@ class AuditLogger:
         checkpoint_every: int = 100,
         anchor_hook: Optional[Callable[[Dict[str, Any]], None]] = None,
         key: Optional[str] = None,
+        max_bytes: Optional[int] = None,
+        max_segments: Optional[int] = None,
     ):
         raw_path = log_path or os.environ.get("ZENITH_AUDIT_LOG_PATH") or DEFAULT_AUDIT_LOG_FILE
         if raw_path == "disabled" or os.environ.get("ZENITH_AUDIT_LOG_ENABLED") == "false":
@@ -195,46 +223,132 @@ class AuditLogger:
         self.anchor_hook = anchor_hook
         self._explicit_key = key
 
+        if max_bytes is not None:
+            self.max_bytes: Optional[int] = max_bytes if max_bytes > 0 else None
+        else:
+            env_max = os.environ.get("ZENITH_AUDIT_MAX_BYTES", "").strip()
+            self.max_bytes = int(env_max) if env_max.isdigit() and int(env_max) > 0 else None
+
+        if max_segments is not None:
+            self.max_segments: Optional[int] = max_segments if max_segments > 0 else None
+        else:
+            env_segs = os.environ.get("ZENITH_AUDIT_MAX_SEGMENTS", "").strip()
+            self.max_segments = int(env_segs) if env_segs.isdigit() and int(env_segs) > 0 else None
+
         self._file: Optional[Any] = None
         self._last_hash: str = GENESIS_HASH
         self._cached_size: int = -1
         self._cached_count: int = 0
         self._uncheckpointed: int = 0
+        self._retention: Optional[Dict[str, Any]] = None
 
     def _audit_key(self) -> Optional[str]:
         return self._explicit_key if self._explicit_key is not None else os.environ.get("ZENITH_AUDIT_KEY")
 
-    def _sync_tail_under_lock(self) -> Tuple[str, int]:
-        """Resolve current tail hash and record count under the cross-process lock."""
-        if not self.log_path.exists():
-            self._last_hash = GENESIS_HASH
-            self._cached_size = 0
-            self._cached_count = 0
-            return self._last_hash, self._cached_count
-
-        size = self.log_path.stat().st_size
-        if size == 0:
-            self._last_hash = GENESIS_HASH
-            self._cached_size = 0
-            self._cached_count = 0
-            return self._last_hash, self._cached_count
-
-        if size == self._cached_size and self._cached_size > 0:
-            return self._last_hash, self._cached_count
-
-        last_line = _read_last_complete_line(self.log_path)
-        if last_line:
+    def _load_existing_retention(self) -> Optional[Dict[str, Any]]:
+        if self._retention is not None:
+            return self._retention
+        if self.head_path.exists():
             try:
-                last_record = json.loads(last_line)
-                self._last_hash = str(last_record.get("entry_hash", GENESIS_HASH))
+                head_data = json.loads(self.head_path.read_text(encoding="utf-8"))
+                ret = head_data.get("retention")
+                if isinstance(ret, dict):
+                    self._retention = ret
+                    return ret
             except Exception:
-                self._last_hash = GENESIS_HASH
-        else:
-            self._last_hash = GENESIS_HASH
+                pass
+        return None
 
-        self._cached_count = _count_non_empty_lines(self.log_path)
-        self._cached_size = size
+    def _sync_tail_under_lock(self) -> Tuple[str, int]:
+        """Resolve current tail hash and total record count across segments under the cross-process lock."""
+        retention = self._load_existing_retention()
+        purged_count = int(retention.get("purged_count", 0)) if retention else 0
+        rotated = _list_rotated_segments(self.log_path)
+
+        active_exists = self.log_path.exists()
+        active_size = self.log_path.stat().st_size if active_exists else 0
+
+        if active_exists and active_size > 0 and active_size == self._cached_size and self._cached_size > 0:
+            return self._last_hash, self._cached_count
+
+        tail_hash = GENESIS_HASH
+        if active_exists and active_size > 0:
+            last_line = _read_last_complete_line(self.log_path)
+            if last_line:
+                try:
+                    tail_hash = str(json.loads(last_line).get("entry_hash", GENESIS_HASH))
+                except Exception:
+                    tail_hash = GENESIS_HASH
+        elif rotated:
+            last_line = _read_last_complete_line(rotated[-1][1])
+            if last_line:
+                try:
+                    tail_hash = str(json.loads(last_line).get("entry_hash", GENESIS_HASH))
+                except Exception:
+                    tail_hash = GENESIS_HASH
+        elif retention and isinstance(retention.get("retained_from_hash"), str):
+            tail_hash = str(retention["retained_from_hash"])
+
+        total_lines = purged_count
+        for _, seg_path in rotated:
+            total_lines += _count_non_empty_lines(seg_path)
+        if active_exists and active_size > 0:
+            total_lines += _count_non_empty_lines(self.log_path)
+
+        self._last_hash = tail_hash
+        self._cached_count = total_lines
+        self._cached_size = active_size
         return self._last_hash, self._cached_count
+
+    def _maybe_rotate_under_lock(self, total_count: int, head_hash: str, audit_key: Optional[str]) -> None:
+        """Rotate the active audit file if it exceeds `max_bytes` and enforce `max_segments` retention."""
+        if self.max_bytes is None or self.max_bytes <= 0 or not self.log_path.exists():
+            return
+        if self.log_path.stat().st_size < self.max_bytes:
+            return
+
+        if self._file is not None and not self._file.closed:
+            try:
+                self._file.close()
+            finally:
+                self._file = None
+
+        rotated = _list_rotated_segments(self.log_path)
+        next_idx = (rotated[-1][0] + 1) if rotated else 1
+        seg_path = self.log_path.with_name(f"{self.log_path.stem}.seg{next_idx:06d}{self.log_path.suffix}")
+        os.replace(self.log_path, seg_path)
+        self._cached_size = 0
+
+        if self.max_segments is not None and self.max_segments > 0:
+            rotated = _list_rotated_segments(self.log_path)
+            if len(rotated) > self.max_segments:
+                retention = dict(self._load_existing_retention() or {})
+                purged_segments = int(retention.get("purged_segments", 0))
+                purged_count = int(retention.get("purged_count", 0))
+                retained_from_hash = str(retention.get("retained_from_hash", GENESIS_HASH))
+
+                while len(rotated) > self.max_segments:
+                    old_idx, old_path = rotated.pop(0)
+                    old_count = _count_non_empty_lines(old_path)
+                    old_last = _read_last_complete_line(old_path)
+                    if old_last:
+                        try:
+                            retained_from_hash = str(json.loads(old_last).get("entry_hash", retained_from_hash))
+                        except Exception:
+                            pass
+                    old_path.unlink(missing_ok=True)
+                    purged_segments += 1
+                    purged_count += old_count
+                    retention["purged_up_to_segment"] = old_idx
+
+                retention["purged_segments"] = purged_segments
+                retention["purged_count"] = purged_count
+                retention["retained_from_hash"] = retained_from_hash
+                if rotated:
+                    retention["first_retained_segment"] = rotated[0][0]
+                self._retention = retention
+
+        self._write_checkpoint_under_lock(total_count, head_hash, audit_key)
 
     def _write_checkpoint_under_lock(self, count: int, head_hash: str, audit_key: Optional[str]) -> None:
         head_data: Dict[str, Any] = {
@@ -242,6 +356,9 @@ class AuditLogger:
             "head_hash": head_hash,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+        retention = self._load_existing_retention()
+        if retention is not None:
+            head_data["retention"] = retention
         if audit_key:
             canonical = json.dumps(head_data, sort_keys=True, separators=(",", ":"))
             head_data["mac"] = _compute_mac(audit_key, canonical)
@@ -349,6 +466,7 @@ class AuditLogger:
 
                 if self._uncheckpointed >= self.checkpoint_every:
                     self._write_checkpoint_under_lock(new_count, entry_hash, audit_key)
+                self._maybe_rotate_under_lock(new_count, entry_hash, audit_key)
 
         return entry
 
@@ -406,91 +524,134 @@ def verify_audit_log(
     head_path: Optional[Union[str, Path]] = None,
     key: Optional[str] = None,
 ) -> Tuple[bool, int, Optional[str]]:
-    """Stream-verify the audit ledger's hash chain, optional per-entry MACs, and `.head` checkpoint.
+    """Stream-verify the audit ledger's hash chain across rotated segments, optional MACs, and `.head` checkpoint.
 
     Returns:
         (is_valid, record_count, error_message)
     """
     p = Path(log_path)
-    if not p.exists():
+    segments = list_audit_segments(p)
+    if not segments:
         return False, 0, f"Audit log file not found: {p}"
 
     audit_key = key if key is not None else os.environ.get("ZENITH_AUDIT_KEY")
-    expected_prev = GENESIS_HASH
-    count = 0
-
-    with open(p, "r", encoding="utf-8") as f:
-        for idx, line in enumerate(f, start=1):
-            line_str = line.strip()
-            if not line_str:
-                continue
-
-            try:
-                record = json.loads(line_str)
-            except Exception as e:
-                return False, idx, f"JSON parse error at line {idx}: {e}"
-
-            prev_hash = record.get("prev_hash")
-            entry_hash = record.get("entry_hash")
-
-            if not prev_hash or not entry_hash:
-                return False, idx, f"Record at line {idx} missing cryptographic hash chain fields."
-
-            if prev_hash != expected_prev:
-                return (
-                    False,
-                    idx,
-                    f"Hash chain broken at line {idx}: expected prev_hash '{expected_prev[:16]}...', "
-                    f"got '{prev_hash[:16]}...'",
-                )
-
-            record_copy = dict(record)
-            record_copy.pop("entry_hash", None)
-            entry_mac = record_copy.pop("entry_mac", None)
-            recomputed = _canonical_entry_hash(record_copy)
-
-            if not hmac.compare_digest(recomputed, str(entry_hash)):
-                return (
-                    False,
-                    idx,
-                    f"Data tampering detected at line {idx}: content digest does not match entry_hash.",
-                )
-
-            if audit_key:
-                if not isinstance(entry_mac, str):
-                    return False, idx, f"Missing entry_mac at line {idx} while audit key verification is enabled."
-                expected_mac = _compute_mac(audit_key, str(entry_hash))
-                if not hmac.compare_digest(expected_mac, entry_mac):
-                    return False, idx, f"Invalid entry_mac at line {idx}: record was not signed with audit key."
-
-            expected_prev = str(entry_hash)
-            count += 1
-
     resolved_head = Path(head_path) if head_path is not None else Path(str(p) + ".head")
+    head_data: Optional[Dict[str, Any]] = None
     if resolved_head.exists():
         try:
             head_data = json.loads(resolved_head.read_text(encoding="utf-8"))
         except Exception as e:
-            return False, count, f"Failed to parse checkpoint file {resolved_head}: {e}"
+            return False, 0, f"Failed to parse checkpoint file {resolved_head}: {e}"
 
         if audit_key:
             head_mac = head_data.get("mac")
             if not isinstance(head_mac, str):
-                return False, count, "Checkpoint file missing MAC signature."
+                return False, 0, "Checkpoint file missing MAC signature."
             head_copy = {k: v for k, v in head_data.items() if k != "mac"}
             canonical_head = json.dumps(head_copy, sort_keys=True, separators=(",", ":"))
             if not hmac.compare_digest(_compute_mac(audit_key, canonical_head), head_mac):
-                return False, count, "Checkpoint file MAC verification failed."
+                return False, 0, "Checkpoint file MAC verification failed."
 
+    rotated_indices = [idx for idx, _ in segments if idx is not None]
+    retention = head_data.get("retention") if isinstance(head_data, dict) else None
+    purged_count = 0
+    if isinstance(retention, dict):
+        expected_prev = str(retention.get("retained_from_hash", GENESIS_HASH))
+        purged_count = int(retention.get("purged_count", 0))
+        expected_start_idx = retention.get("first_retained_segment")
+        if rotated_indices and isinstance(expected_start_idx, int):
+            expected_indices = list(range(expected_start_idx, expected_start_idx + len(rotated_indices)))
+            if rotated_indices != expected_indices:
+                return (
+                    False,
+                    0,
+                    f"Missing or out-of-order rotated segment(s): expected {expected_indices}, got {rotated_indices}.",
+                )
+    else:
+        expected_prev = GENESIS_HASH
+        if rotated_indices:
+            expected_indices = list(range(1, 1 + len(rotated_indices)))
+            if rotated_indices != expected_indices:
+                return (
+                    False,
+                    0,
+                    f"Missing or out-of-order rotated segment(s): expected {expected_indices}, got {rotated_indices}.",
+                )
+
+    count = 0
+    for seg_idx, seg_path in segments:
+        seg_label = seg_path.name if seg_idx is not None else p.name
+        with open(seg_path, "r", encoding="utf-8") as f:
+            for idx, line in enumerate(f, start=1):
+                line_str = line.strip()
+                if not line_str:
+                    continue
+
+                try:
+                    record = json.loads(line_str)
+                except Exception as e:
+                    return False, count + 1, f"JSON parse error in {seg_label} at line {idx}: {e}"
+
+                prev_hash = record.get("prev_hash")
+                entry_hash = record.get("entry_hash")
+
+                if not prev_hash or not entry_hash:
+                    return (
+                        False,
+                        count + 1,
+                        f"Record in {seg_label} at line {idx} missing cryptographic hash chain fields.",
+                    )
+
+                if prev_hash != expected_prev:
+                    return (
+                        False,
+                        count + 1,
+                        f"Hash chain broken in {seg_label} at line {idx}: "
+                        f"expected prev_hash '{expected_prev[:16]}...', got '{prev_hash[:16]}...'",
+                    )
+
+                record_copy = dict(record)
+                record_copy.pop("entry_hash", None)
+                entry_mac = record_copy.pop("entry_mac", None)
+                recomputed = _canonical_entry_hash(record_copy)
+
+                if not hmac.compare_digest(recomputed, str(entry_hash)):
+                    return (
+                        False,
+                        count + 1,
+                        f"Data tampering detected in {seg_label} at line {idx}: "
+                        "content digest does not match entry_hash.",
+                    )
+
+                if audit_key:
+                    if not isinstance(entry_mac, str):
+                        return (
+                            False,
+                            count + 1,
+                            f"Missing entry_mac in {seg_label} at line {idx} while audit key verification is enabled.",
+                        )
+                    expected_mac = _compute_mac(audit_key, str(entry_hash))
+                    if not hmac.compare_digest(expected_mac, entry_mac):
+                        return (
+                            False,
+                            count + 1,
+                            f"Invalid entry_mac in {seg_label} at line {idx}: record was not signed with audit key.",
+                        )
+
+                expected_prev = str(entry_hash)
+                count += 1
+
+    total_count = purged_count + count
+    if head_data is not None:
         cp_count = head_data.get("count")
         cp_hash = head_data.get("head_hash")
-        if isinstance(cp_count, int) and count < cp_count:
+        if isinstance(cp_count, int) and total_count < cp_count:
             return (
                 False,
                 count,
-                f"Log truncation detected: log has {count} records, checkpoint requires at least {cp_count}.",
+                f"Log truncation detected: log has {total_count} records, checkpoint requires at least {cp_count}.",
             )
-        if isinstance(cp_count, int) and count == cp_count and cp_hash != expected_prev:
+        if isinstance(cp_count, int) and total_count == cp_count and cp_hash != expected_prev:
             return (
                 False,
                 count,

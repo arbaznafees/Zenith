@@ -77,6 +77,8 @@ class PolicyEngine:
         self.audit_logger = AuditLogger(
             log_path=policy.audit_log,
             enabled=bool(policy.audit_log != "disabled"),
+            max_bytes=policy.audit_max_bytes,
+            max_segments=policy.audit_max_segments,
         )
         self.threat_shield = AutonomousThreatShield(
             enabled=policy.builtin_shields,
