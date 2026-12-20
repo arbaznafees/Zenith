@@ -1,0 +1,9 @@
+# Zenith Minimal Policy Template
+# Enables built-in DLP, SSRF, path traversal, and injection shields with fail-closed default_action: BLOCK.
+version: "1.0"
+policy_id: "minimal-policy"
+default_action: "BLOCK"
+builtin_shields: true
+audit_log: "zenith_audit.jsonl"
+
+tools: {}

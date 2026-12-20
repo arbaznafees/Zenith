@@ -1,0 +1,35 @@
+# Zenith DevOps Policy Template
+# Blocks shell chaining, destructive commands, and path traversal via built-in shields + safe rules.
+version: "1.0"
+policy_id: "devops-policy"
+default_action: "BLOCK"
+builtin_shields: true
+audit_log: "zenith_audit.jsonl"
+
+tools:
+  run_command:
+    category: "general"
+    mode: "deterministic"
+    shields:
+      injection:
+        fields: ["command"]
+    tier1:
+      rules:
+        - id: "allow-safe-readonly-commands"
+          condition: "args.command in ['git status', 'git diff', 'ls', 'pwd', 'pytest']"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "MEDIUM"
+          message: "Only approved read-only DevOps commands are allowed."
+
+  read_file:
+    category: "filesystem"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "allow-safe-workspace-path"
+          condition: "is_safe_path(args.path)"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "MEDIUM"
+          message: "Unsafe or traversal file path blocked."

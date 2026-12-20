@@ -1,0 +1,33 @@
+# Zenith Customer Support Policy Template
+# Restricts outbound email to approved internal domains and protects ticket reads.
+version: "1.0"
+policy_id: "support-policy"
+default_action: "BLOCK"
+builtin_shields: true
+audit_log: "zenith_audit.jsonl"
+
+tools:
+  send_email:
+    category: "email"
+    mode: "deterministic"
+    shields:
+      injection:
+        fields: ["subject"]
+    tier1:
+      rules:
+        - id: "internal-domain-whitelist"
+          condition: "email_domains_all_in(args.to, ['company.com', 'support.company.com'])"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "HIGH"
+          message: "Outbound email is restricted to approved internal domains."
+
+  read_ticket:
+    category: "general"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "allow-ticket-read"
+          condition: "True"
+          action: "ALLOW"
+          risk_level: "LOW"

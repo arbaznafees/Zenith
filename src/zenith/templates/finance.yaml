@@ -1,0 +1,44 @@
+# Zenith Finance Policy Template
+# Fails closed (default_action: BLOCK) with built-in DLP, SSRF, path, and injection shields.
+version: "1.0"
+policy_id: "finance-policy"
+default_action: "BLOCK"
+builtin_shields: true
+audit_log: "zenith_audit.jsonl"
+
+tools:
+  payout_vendor:
+    category: "payments"
+    value_field: "amount_cents"
+    mode: "deterministic"
+    rate_limit:
+      max_calls_per_minute: 20
+      max_value_per_hour: 500000.0
+      scope: "agent"
+    tier1:
+      rules:
+        - id: "high-value-payout-approval"
+          condition: "is_finite_number(args.amount_cents) and args.amount_cents > 100000"
+          action: "REQUIRE_APPROVAL"
+          risk_level: "HIGH"
+          approval:
+            prompt: "Approve vendor payout of {args.amount_cents} cents to {args.vendor_id}?"
+            timeout_seconds: 60
+            fallback: "BLOCK"
+        - id: "allow-routine-payout"
+          condition: "is_finite_number(args.amount_cents) and non_negative(args.amount_cents) and args.amount_cents <= 100000"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "MEDIUM"
+
+  execute_sql_query:
+    category: "database"
+    mode: "deterministic"
+    tier1:
+      rules:
+        - id: "allow-readonly-select"
+          condition: "sql_is_single_select(args.query)"
+          action: "ALLOW"
+          on_violation: "BLOCK"
+          risk_level: "HIGH"
+          message: "Only single read-only SELECT statements are permitted."
