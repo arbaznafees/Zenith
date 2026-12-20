@@ -43,64 +43,18 @@ zenith demo
 - **Action Firewall ([Decorator Quickstart](docs/quickstart/decorator.md), [MCP Proxy Quickstart](docs/quickstart/mcp-proxy.md)):** Evaluates Python, LangChain, and MCP tool calls against deterministic AST rules, built-in threat shields, session taint tracking, canary tokens, and velocity circuit breakers.
 - **Governance and Audit ([Audit Concepts](docs/concepts/audit.md), [Approvals Guide](docs/guides/approvals.md)):** Verifies Ed25519/HMAC policy signatures, writes hash-chained JSONL audit logs with `.head` checkpoints, exports filtered CSV/JSON/JSONL/CEF reports, and supports TTY or signed file-based human approvals.
 
-## Quickstart
-
-### Python Decorator
-
-```python
-from zenith import TaskContext, zenith_protect
-
-@zenith_protect(policy="zenith.yaml", tool_name="execute_sql_query")
-def execute_sql_query(query: str) -> str:
-    return f"Executed: {query}"
-
-with TaskContext(task_id="T-101", goal="Read catalog", allowed_tools=["execute_sql_query"]):
-    print(execute_sql_query(query="SELECT id, name FROM products"))
-```
-
-### Privacy Protector
-
-```python
-from zenith.privacy import InMemoryVault, PrivacyPolicy, Protector
-
-policy = PrivacyPolicy.from_dict({"default_action": "tokenise", "entities": {"EMAIL": "tokenise"}})
-protector = Protector(policy, vault=InMemoryVault(), tenant="acme")
-
-protected = protector.protect("Email aarav@example.com about order #42", purpose="support")
-print(protected.text)
-# Email [EMAIL_1] about order #42
-
-restored = protector.restore(
-    protected.text,
-    actor="support-agent",
-    purpose="support",
-    allow=["EMAIL"],
-)
-print(restored)
-# Email aarav@example.com about order #42
-```
-
-### MCP Proxy (`zenith-mcp`)
+## Quickstart (5-Minute Path)
 
 ```bash
-zenith-mcp \
-  --policy zenith.yaml \
-  --require-signed \
-  --pin-file zenith_pins.json \
-  -- python my_mcp_server.py
-```
-
-### OpenAI-Compatible Gateway
-
-```bash
+pip install "zenith-ai[all]"
+zenith init --template support
+zenith doctor
+export ZENITH_UPSTREAM_URL="https://api.openai.com/v1"
+export ZENITH_UPSTREAM_API_KEY="sk-..."
 zenith gateway --privacy-policy privacy.yaml --policy zenith.yaml --host 127.0.0.1 --port 8787
 ```
 
-Docker usage:
-
-```bash
-docker compose -f docker-compose.example.yml up
-```
+Point any OpenAI-compatible client at `http://127.0.0.1:8787/v1` and inspect `zenith_audit.jsonl` with `zenith audit-verify`. See [docs/getting-started.md](docs/getting-started.md) for the full walkthrough.
 
 Runnable examples: [decorator_basic.py](examples/decorator_basic.py), [privacy_protect.py](examples/privacy_protect.py), [mcp_claude_desktop.json](examples/mcp_claude_desktop.json), and [gateway_openai_sdk.py](examples/gateway_openai_sdk.py).
 
@@ -119,17 +73,21 @@ set ZENITH_MODE=enforce          # POSIX: export ZENITH_MODE=enforce
 
 ## Measured results
 
-Run `zenith benchmark`, `zenith bench-fp`, and `zenith bench-latency` to reproduce locally:
+Run `zenith benchmark`, `zenith bench-fp`, `zenith bench-latency`, and `zenith bench-gateway` to reproduce locally:
 
 - **Attack Regression Suite:** 20/20 known regression vectors mitigated.
 - **Evasion Corpus:** 10/12 adversarial bypass probes caught (2 known bypasses explicitly reported: ROT13 and reversed strings).
 - **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/160 (`0.00%`) with per-tool `shields.injection.fields` scoping.
 - **Latency (`zenith bench-latency`, 1000 iterations):**
-  - Audit OFF: p50 `42.2 µs`, p95 `78.2 µs`, p99 `91.6 µs`
-  - Audit ON: p50 `1555.2 µs`, p95 `3342.1 µs`, p99 `4513.7 µs`
-  - MCP Proxy Check: p50 `23.1 µs`, p95 `46.0 µs`, p99 `66.2 µs`
+  - Audit OFF: p50 `34.2 µs`, p95 `75.5 µs`, p99 `105.7 µs`
+  - Audit ON: p50 `1283.7 µs`, p95 `3258.2 µs`, p99 `4480.1 µs`
+  - MCP Proxy Check: p50 `25.5 µs`, p95 `45.0 µs`, p99 `110.7 µs`
   - Audit ON is slower because every decision acquires a cross-process file lock, computes a SHA-256 hash-chain/MAC entry, and flushes/fsyncs the JSONL record to disk.
-  - Measured on Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 151 Stepping 2, GenuineIntel / Python 3.12.2; reproduce with `zenith bench-latency`.
+- **Gateway Overhead (`zenith bench-gateway`, 64 requests per concurrency level):**
+  - Concurrency 1: Direct p50 `0.28 ms`, Gateway p50 `0.93 ms`, Added p50 `0.65 ms`, `862.1 req/s`
+  - Concurrency 8: Direct p50 `0.37 ms`, Gateway p50 `0.77 ms`, Added p50 `0.40 ms`, `1212.1 req/s`
+  - Concurrency 32: Direct p50 `0.26 ms`, Gateway p50 `1.21 ms`, Added p50 `0.95 ms`, `796.2 req/s`
+- Measured on Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 151 Stepping 2, GenuineIntel / Python 3.12.2; reproduce with `zenith bench-latency` and `zenith bench-gateway`.
 
 ## Limitations
 
@@ -140,6 +98,7 @@ Run `zenith benchmark`, `zenith bench-fp`, and `zenith bench-latency` to reprodu
 
 ### Known limitations
 
+- **Buffered streaming (`stream: true`):** Streaming responses are buffered from a `stream: false` upstream call and inspected before SSE chunks are emitted, so time-to-first-token equals full generation time.
 - `rot13` obfuscated secrets or instructions
 - `reversed text` payloads
 - `gzip`-compressed blobs
