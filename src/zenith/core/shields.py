@@ -301,7 +301,7 @@ def extract_encoded_payloads(
     max_depth: int = 2,
     *,
     _budget: Optional[List[int]] = None,
-    _seen_raw: Optional[Set[str]] = None,
+    _seen_raw: Optional[Set[Tuple[str, str]]] = None,
 ) -> List[Tuple[str, str]]:
     """Extract and recursively decode Base64/Base64url/Base32/Hex/escape/HTML payloads within CPU/memory budget."""
     if max_depth <= 0 or not text:
@@ -345,13 +345,12 @@ def extract_encoded_payloads(
         if any(ws in chunk for ws in ("\n", "\r", "\t")):
             search_targets.append(re.sub(r"[\r\n\t ]+", "", chunk))
 
-        seen_b64: Set[str] = set()
         for target in search_targets:
             for m in _BASE64_CANDIDATE_REGEX.finditer(target):
                 raw_b64 = m.group(0)
-                if raw_b64 in seen_b64 or len(raw_b64) < 16 or len(raw_b64) > 65536:
+                if ("b64", raw_b64) in seen_raw or len(raw_b64) < 16 or len(raw_b64) > 65536:
                     continue
-                seen_b64.add(raw_b64)
+                seen_raw.add(("b64", raw_b64))
                 try:
                     pad = (-len(raw_b64)) % 4
                     padded = raw_b64 + ("=" * pad)
@@ -374,8 +373,9 @@ def extract_encoded_payloads(
         # 2. Base32 candidates
         for m in _BASE32_CANDIDATE_REGEX.finditer(chunk):
             raw_b32 = m.group(0)
-            if len(raw_b32) > 65536:
+            if len(raw_b32) > 65536 or ("b32", raw_b32) in seen_raw:
                 continue
+            seen_raw.add(("b32", raw_b32))
             try:
                 pad = (-len(raw_b32)) % 8
                 raw_bytes = base64.b32decode(raw_b32 + ("=" * pad), casefold=False)
@@ -394,8 +394,8 @@ def extract_encoded_payloads(
         # 3. Hex candidates
         for m in _HEX_CANDIDATE_REGEX.finditer(chunk):
             hex_str = m.group(1)
-            if len(hex_str) % 2 == 0 and 16 <= len(hex_str) <= 65536 and hex_str not in seen_raw:
-                seen_raw.add(hex_str)
+            if len(hex_str) % 2 == 0 and 16 <= len(hex_str) <= 65536 and ("hex", hex_str) not in seen_raw:
+                seen_raw.add(("hex", hex_str))
                 try:
                     raw_bytes = bytes.fromhex(hex_str)
                     if len(raw_bytes) >= 8 and len(raw_bytes) <= budget[0]:
@@ -799,7 +799,10 @@ class AutonomousThreatShield:
 
     def _check_dlp(self, text: str) -> Optional[str]:
         """Check for API keys, private keys, JWTs, DB credentials, and checksum-verified PII."""
+        has_at = "@" in text
         for label, pattern in _PATTERNS_SECRETS:
+            if not has_at and label in ("Indian UPI ID", "Database URI with Credentials"):
+                continue
             if pattern.search(text):
                 return label
 

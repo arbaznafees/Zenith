@@ -66,6 +66,8 @@ EXPECTED_POLICY_FIELDS = [
     "airgapped",
     "approval",
     "audit_log",
+    "audit_max_bytes",
+    "audit_max_segments",
     "builtin_shields",
     "default_action",
     "max_inspect_bytes",

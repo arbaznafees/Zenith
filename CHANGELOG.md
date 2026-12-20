@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0] - 2026-12-21
+### Added
+- **Regex Robustness & ReDoS Guards (`tests/unit/test_regex_robustness.py`):**
+  - Fixed $O(N^2)$ backtracking in UPI/email candidate regexes, rejected `\ufffd` replacement characters in `_is_mostly_printable`, optimized `verhoeff_verify`/`luhn_verify` ASCII digit extraction, and deduplicated identical decoded obfuscation chunks.
+- **Property-Based Fuzz Tests (`tests/unit/test_property_based.py`):**
+  - Added Hypothesis property tests for `Protector` tenant/purpose isolation, `PolicyLoader.load_from_yaml_string` error handling, `BuiltinRegexDetector` Unicode safety, and `render_audit_export` JSONL round-tripping; kept `hypothesis` in `[dev]` only (excluded from `[all]`).
+- **Expanded Evasion Corpus & Homoglyph Folding (`src/zenith/cli/benchmark.py`, `src/zenith/core/shields.py`):**
+  - Expanded the Evasion Corpus from 12 to 40 probes (`38/40` / `95.0%` caught; `ROT13` and reversed strings remain documented misses) and added deterministic Cyrillic/Greek homoglyph folding in `normalize_text`.
+  - Extended `tests/corpus/benign.jsonl` to 210 samples with base64/URL/hex/Unicode look-alikes (`zenith bench-fp`: `0/210` / `0.00%`).
+- **Audit Log Rotation & Retention (`src/zenith/core/audit.py`, `src/zenith/core/export.py`):**
+  - Added optional size-based rotation (`ZENITH_AUDIT_MAX_BYTES` / `audit_max_bytes`, default off) with continuous SHA-256 hash chaining across `.segNNNNNN.jsonl` segments, cross-segment `verify_audit_log` / `audit-export`, and optional whole-segment retention (`ZENITH_AUDIT_MAX_SEGMENTS` / `audit_max_segments`) with signed `.head` retention markers.
+
 ## [0.10.0] - 2026-12-21
 ### Added
 - **Remote MCP over Streamable HTTP (`zenith-mcp --remote`, Experimental):**
