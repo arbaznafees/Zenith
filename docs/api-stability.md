@@ -37,6 +37,7 @@
 | `zenith benchmark`, `zenith bench-fp`, `zenith bench-latency`, `zenith bench-gateway` | **Experimental** |
 | `zenith trace` | **Experimental** |
 | `zenith-mcp [--policy] [--require-signed] [--pin-file] [--allow-tools] [--deny-tools] [--mode] [--airgapped]` | **Stable** |
+| `zenith-mcp --remote`, `--remote-header-env`, `--allow-insecure-localhost`, `--remote-timeout`, `--remote-max-bytes` | **Experimental** |
 | Root flags: `--version` / `-V`, `--debug` | **Stable** |
 
 ### Policy YAML Schema (`zenith.yaml`)
@@ -46,6 +47,7 @@
 ### Privacy Policy YAML Schema (`privacy.yaml`)
 
 - **Stable top-level fields:** `default_action`, `entities`, `custom_terms`, `tasks`, `require_task`.
+- **Experimental entity types:** `VOTER_ID`, `DRIVING_LICENCE`, `BANK_ACCOUNT` (added in `0.10.0`).
 
 ### Audit Log Record Format (`zenith_audit.jsonl`)
 

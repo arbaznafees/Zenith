@@ -127,7 +127,7 @@ def create_app(
             "Bind to 127.0.0.1 only or configure GatewayConfig(api_keys=[...])."
         )
     upstream_fn: UpstreamCallable = upstream if upstream is not None else _default_upstream_factory()
-    app = FastAPI(title="Zenith Privacy & Action Gateway", version="0.9.0")
+    app = FastAPI(title="Zenith Privacy & Action Gateway", version="0.10.0")
 
     def _merge_findings(counts: Dict[str, int], res: ProtectResult, max_risk: List[Any]) -> None:
         for f in res.findings:

@@ -39,7 +39,7 @@ zenith demo
 
 ## What it does
 
-- **Data Protection Plane ([Privacy Quickstart](docs/quickstart/privacy.md), [Gateway Quickstart](docs/quickstart/gateway.md)):** Detects and tokenises, masks, redacts, or blocks PII and API secrets before prompts or tool outputs reach external LLM providers.
+- **Data Protection Plane ([Privacy Quickstart](docs/quickstart/privacy.md), [Gateway Quickstart](docs/quickstart/gateway.md)):** Detects and tokenises, masks, redacts, or blocks PII (including Indian Aadhaar, PAN, GSTIN, Voter ID, Driving Licence, and Bank Account numbers) and API secrets before prompts or tool outputs reach external LLM providers.
 - **Action Firewall ([Decorator Quickstart](docs/quickstart/decorator.md), [MCP Proxy Quickstart](docs/quickstart/mcp-proxy.md), [Remote MCP Guide](docs/guides/remote-mcp.md)):** Evaluates Python, LangChain, stdio MCP, and remote Streamable HTTP MCP tool calls against deterministic AST rules, built-in threat shields, session taint tracking, canary tokens, and velocity circuit breakers.
 - **Governance and Audit ([Audit Concepts](docs/concepts/audit.md), [Approvals Guide](docs/guides/approvals.md)):** Verifies Ed25519/HMAC policy signatures, writes hash-chained JSONL audit logs with `.head` checkpoints, exports filtered CSV/JSON/JSONL/CEF reports, and supports TTY or signed file-based human approvals.
 
@@ -77,16 +77,16 @@ Run `zenith benchmark`, `zenith bench-fp`, `zenith bench-latency`, and `zenith b
 
 - **Attack Regression Suite:** 20/20 known regression vectors mitigated.
 - **Evasion Corpus:** 10/12 adversarial bypass probes caught (2 known bypasses explicitly reported: ROT13 and reversed strings).
-- **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/160 (`0.00%`) with per-tool `shields.injection.fields` scoping.
+- **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/202 (`0.00%`) after tuning credit-card IIN prefixes and per-tool `shields.injection.fields` scoping.
 - **Latency (`zenith bench-latency`, 1000 iterations):**
-  - Audit OFF: p50 `34.2 µs`, p95 `75.5 µs`, p99 `105.7 µs`
-  - Audit ON: p50 `1283.7 µs`, p95 `3258.2 µs`, p99 `4480.1 µs`
-  - MCP Proxy Check: p50 `25.5 µs`, p95 `45.0 µs`, p99 `110.7 µs`
+  - Audit OFF: p50 `48.3 µs`, p95 `82.4 µs`, p99 `216.2 µs`
+  - Audit ON: p50 `1279.7 µs`, p95 `3159.4 µs`, p99 `4678.2 µs`
+  - MCP Proxy Check: p50 `30.2 µs`, p95 `50.3 µs`, p99 `178.1 µs`
   - Audit ON is slower because every decision acquires a cross-process file lock, computes a SHA-256 hash-chain/MAC entry, and flushes/fsyncs the JSONL record to disk.
 - **Gateway Overhead (`zenith bench-gateway`, 64 requests per concurrency level):**
-  - Concurrency 1: Direct p50 `0.28 ms`, Gateway p50 `0.93 ms`, Added p50 `0.65 ms`, `862.1 req/s`
-  - Concurrency 8: Direct p50 `0.37 ms`, Gateway p50 `0.77 ms`, Added p50 `0.40 ms`, `1212.1 req/s`
-  - Concurrency 32: Direct p50 `0.26 ms`, Gateway p50 `1.21 ms`, Added p50 `0.95 ms`, `796.2 req/s`
+  - Concurrency 1: Direct p50 `0.28 ms`, Gateway p50 `0.92 ms`, Added p50 `0.64 ms`, `892.7 req/s`
+  - Concurrency 8: Direct p50 `0.33 ms`, Gateway p50 `0.72 ms`, Added p50 `0.39 ms`, `1285.9 req/s`
+  - Concurrency 32: Direct p50 `0.27 ms`, Gateway p50 `1.05 ms`, Added p50 `0.78 ms`, `807.0 req/s`
 - Measured on Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 151 Stepping 2, GenuineIntel / Python 3.12.2; reproduce with `zenith bench-latency` and `zenith bench-gateway`.
 
 ## Limitations
@@ -99,6 +99,8 @@ Run `zenith benchmark`, `zenith bench-fp`, `zenith bench-latency`, and `zenith b
 ### Known limitations
 
 - **Buffered streaming (`stream: true`):** Streaming responses are buffered from a `stream: false` upstream call and inspected before SSE chunks are emitted, so time-to-first-token equals full generation time.
+- **Remote MCP (`zenith-mcp --remote`):** Deprecated 2024 HTTP+SSE transport, Zenith acting as an HTTP MCP server, and OAuth flows are not supported; TLS terminates at the remote server.
+- **Context-gated Indian IDs (`VOTER_ID`, `DRIVING_LICENCE`, `BANK_ACCOUNT`):** None of these formats have public checksums; detection relies on regexes and nearby keywords (`60`-char window).
 - `rot13` obfuscated secrets or instructions
 - `reversed text` payloads
 - `gzip`-compressed blobs

@@ -51,7 +51,9 @@ _PATTERNS_SECRETS: List[Tuple[str, re.Pattern[str]]] = [
 ]
 
 # Candidate regexes for checksum-verified identifiers
-_CC_CANDIDATE_REGEX = re.compile(r"\b(?:\d[ -]*?){13,19}\b")
+_CC_CANDIDATE_REGEX = re.compile(
+    r"\b(?:4|5[1-5]|2[2-7]|3[47]|3[068]|35|60|64[4-9]|65|81|82|508)(?:[ -]*?\d){11,17}\b"
+)
 _AADHAAR_CANDIDATE_REGEX = re.compile(r"\b[2-9]\d{3}(?:[ -]?\d{4}){2}\b")
 _GSTIN_CANDIDATE_REGEX = re.compile(r"\b[0-3][0-9][A-Z]{3}[ABCFGHLJPT][A-Z][0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b")
 

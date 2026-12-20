@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.0] - 2026-12-21
+### Added
+- **Remote MCP over Streamable HTTP (`zenith-mcp --remote`, Experimental):**
+  - Added Streamable HTTP client transport (`src/zenith/proxy/mcp_remote.py`) implementing MCP `2025-03-26` / `2025-11-25` `POST` (`application/json` and `text/event-stream`), `Mcp-Session-Id` tracking, and `DELETE` on shutdown.
+  - Enforces HTTPS-only (plain HTTP only on localhost with `--allow-insecure-localhost`), always-on TLS verification, no redirects, no embedded URL credentials, bounded timeouts/sizes, `--remote-header-env NAME=ENVVAR` secret isolation, scoped `--pin-file` keys (`__scopes__`), and `zenith doctor` checks.
+  - Not supported: deprecated 2024 HTTP+SSE transport, Zenith as an HTTP MCP server, and OAuth flows.
+- **Additional Indian ID Detectors (`zenith.privacy`, Experimental):**
+  - Added context-gated `VOTER_ID` (EPIC), `DRIVING_LICENCE`, and `BANK_ACCOUNT` (with IFSC proximity boost) detectors; none of these formats have public checksums.
+  - Extended `tests/corpus/benign.jsonl` to 202 look-alike samples (`zenith bench-fp`: 0/202 / 0.00% after tuning Luhn credit-card candidate matching to major card IIN prefixes).
+
 ## [0.9.0] - 2026-12-21
 ### Added
 - **Before/After Support Agent Demo (`examples/support_agent/`):**
