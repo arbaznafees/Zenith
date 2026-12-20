@@ -72,6 +72,16 @@ zenith gateway --privacy-policy privacy.yaml --policy zenith.yaml --port 8787
 zenith-mcp --policy zenith.yaml --require-signed --pin-file zenith_pins.json -- python my_mcp_server.py
 ```
 
+### 4. Docker Quickstart (Gateway)
+```bash
+docker build -t zenith-ai:local .
+docker run --rm -p 127.0.0.1:8787:8787 \
+  -v "$(pwd)/zenith.yaml:/config/zenith.yaml:ro" \
+  -v "$(pwd)/privacy.yaml:/config/privacy.yaml:ro" \
+  zenith-ai:local
+```
+See `docker-compose.example.yml` for a full Compose example with upstream environment variables.
+
 ---
 
 ## How is this different from MCP gateways, prompt-injection filters, and DLP tools?
@@ -126,4 +136,4 @@ The following adversarial evasion techniques are currently **undetected** or **b
 - `split-secret audit fragments`: an earlier fragment of a split secret may already be written to the append-only audit log as an `ALLOW` entry before the second fragment arrives
 - `deep nesting` beyond the configured shield recursion limit (which fails closed by blocking with an inspection-limit error rather than inspecting deeper levels)
 
-See [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), and [docs/privacy.md](docs/privacy.md) for full details.
+See [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), and [docs/privacy.md](docs/privacy.md) for full details. Full documentation is available at [https://arbaznafees.github.io/Zenith/](https://arbaznafees.github.io/Zenith/) (live once GitHub Pages is enabled in repository settings).

@@ -6,6 +6,10 @@
   - Added optional `mcp.servers.<name>.allowed_tools` (exact names or `fnmatch` globs) and `deny_unlisted` in `zenith.yaml` to filter `tools/list` responses and block unlisted `tools/call` requests (`mcp-tool-not-allowed`, with `monitor` mode logging).
   - Enforced strict case-sensitive, NFKC, ASCII, and whitespace normalization on MCP tool names to prevent allow-list bypasses.
   - Extended `--pin-file` persistence to pin canonical `inputSchema` SHA-256 hashes alongside tool fingerprints, with backward-compatible upgrade of legacy pin files.
+- **Packaging, Docker, and Documentation:**
+  - Completed `pyproject.toml` metadata, added PyPI Trusted Publishing workflow (`.github/workflows/release.yml`), and verified wheel installation in a clean virtual environment.
+  - Added multi-stage `Dockerfile`, `.dockerignore`, `docker-compose.example.yml`, and a CI Docker build job.
+  - Added MkDocs Material documentation site (`mkdocs.yml`, `docs/`) and GitHub Pages workflow (`.github/workflows/docs.yml`).
 
 ## [0.5.0] - 2026-12-20
 ### Added
