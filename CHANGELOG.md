@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0] - 2026-12-20
+### Added
+- **Buffered Gateway Streaming (`zenith.gateway`):**
+  - `POST /v1/chat/completions` now accepts `stream: true` and `stream_options.include_usage`, calls upstream with `stream: false`, inspects/restores/gates the full response before emitting anything, and streams OpenAI-compatible SSE `chat.completion.chunk` events + `data: [DONE]`.
+- **Diagnostics & Complete Init (`zenith doctor`, `zenith init`):**
+  - Added `zenith doctor [--policy] [--privacy-policy] [--json] [--check-upstream]` checking Python version, optional extras, policy YAML/schema/unknown-key spelling hints, signatures, key permissions, `ZENITH_MODE`, audit log chain/writability, approval queue config, canaries, privacy policy, and upstream URL.
+  - Extended `zenith init` to also generate `privacy.yaml`, `.env.example`, add `.env` to `.gitignore`, and print next commands (`zenith doctor`, `zenith demo`, `zenith gateway`).
+- **Clear First-Run Errors (`zenith.core.errors`):**
+  - Added concise cause-and-fix error formatting without tracebacks for expected user/config errors (with `--debug` / `ZENITH_DEBUG=1` to restore tracebacks) and secret redaction.
+- **Gateway Operations (`/healthz`, `/readyz`, `zenith bench-gateway`):**
+  - Added unauthenticated `GET /healthz` and `GET /readyz` probes, `Dockerfile` `HEALTHCHECK`, and `zenith bench-gateway` concurrency benchmark.
+- **Documentation:**
+  - Added `docs/getting-started.md`, `docs/operations.md`, `docs/troubleshooting.md`, and `docs/compatibility.md`.
+
 ## [0.7.1] - 2026-12-20
 ### Changed
 - README rewrite for public release.
