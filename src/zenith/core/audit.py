@@ -88,8 +88,11 @@ def redact_sensitive_values(
 @contextlib.contextmanager
 def _file_lock(lock_path: Path) -> Iterator[None]:
     """Acquire an exclusive cross-platform advisory lock on `lock_path`."""
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    f = open(lock_path, "a+b")
+    try:
+        f = open(lock_path, "a+b")
+    except FileNotFoundError:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        f = open(lock_path, "a+b")
     try:
         if sys.platform == "win32":
             import msvcrt
@@ -261,15 +264,23 @@ class AuditLogger:
 
     def _sync_tail_under_lock(self) -> Tuple[str, int]:
         """Resolve current tail hash and total record count across segments under the cross-process lock."""
-        retention = self._load_existing_retention()
-        purged_count = int(retention.get("purged_count", 0)) if retention else 0
-        rotated = _list_rotated_segments(self.log_path)
-
-        active_exists = self.log_path.exists()
-        active_size = self.log_path.stat().st_size if active_exists else 0
+        try:
+            active_size = self.log_path.stat().st_size
+            active_exists = True
+        except FileNotFoundError:
+            active_size = 0
+            active_exists = False
 
         if active_exists and active_size > 0 and active_size == self._cached_size and self._cached_size > 0:
             return self._last_hash, self._cached_count
+
+        retention = self._load_existing_retention()
+        purged_count = int(retention.get("purged_count", 0)) if retention else 0
+        rotated = (
+            _list_rotated_segments(self.log_path)
+            if (self.max_bytes is not None or not active_exists or active_size == 0 or self._cached_size < 0)
+            else []
+        )
 
         tail_hash = GENESIS_HASH
         if active_exists and active_size > 0:
@@ -302,9 +313,9 @@ class AuditLogger:
 
     def _maybe_rotate_under_lock(self, total_count: int, head_hash: str, audit_key: Optional[str]) -> None:
         """Rotate the active audit file if it exceeds `max_bytes` and enforce `max_segments` retention."""
-        if self.max_bytes is None or self.max_bytes <= 0 or not self.log_path.exists():
+        if self.max_bytes is None or self.max_bytes <= 0:
             return
-        if self.log_path.stat().st_size < self.max_bytes:
+        if self._cached_size < self.max_bytes or not self.log_path.exists():
             return
 
         if self._file is not None and not self._file.closed:

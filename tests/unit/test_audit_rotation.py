@@ -224,3 +224,24 @@ def test_policy_schema_audit_rotation_fields(tmp_path: Path) -> None:
     assert ok and 0 < count < 15, err
     head_data = json.loads((tmp_path / "pol_rot.jsonl.head").read_text(encoding="utf-8"))
     assert head_data["retention"]["purged_count"] + count == 15
+
+
+def test_rotation_off_skips_segment_scan_on_steady_state_writes(tmp_path: Path, monkeypatch) -> None:
+    import zenith.core.audit as audit_mod
+
+    log_path = tmp_path / "steady.jsonl"
+    logger = AuditLogger(log_path=str(log_path))
+    _write_entries(logger, 1)
+
+    calls = 0
+    orig_list = audit_mod._list_rotated_segments
+
+    def counting_list(p: Path):
+        nonlocal calls
+        calls += 1
+        return orig_list(p)
+
+    monkeypatch.setattr(audit_mod, "_list_rotated_segments", counting_list)
+    _write_entries(logger, 10, prefix="steady")
+    logger.close()
+    assert calls == 0
