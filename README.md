@@ -8,8 +8,8 @@
 Zenith runs inside your own process or VPC across three security planes:
 
 1. **Data Protection Plane (`zenith.privacy` & `zenith.gateway`):** Detects and tokenises, masks, redacts, or blocks PII and API secrets before prompts or tool outputs reach external LLM providers, and inspects model responses for leaks and invented tokens (`TOKEN_SPOOF`).
-2. **Action Firewall (`PolicyEngine`, `@zenith_protect`, `zenith-mcp`):** Intercepts Python/LangChain/MCP tool calls with deterministic policy decisions (typical p50 `58.7 µs` without audit logging; run `zenith bench-latency` to measure on your machine) using a safe AST evaluator, built-in threat shields (DLP, SSRF, path traversal, SQL/shell injection, cross-call split-secret detection), thread-safe taint tracking, velocity circuit breakers, and optional out-of-band TTY human approval.
-3. **Governance & Audit (`zenith sign`, `zenith audit-verify`, `zenith report`):** Enforces Ed25519/HMAC policy signatures with sequence rollback protection, writes cross-process hash-chained JSONL logs with signed `.head` truncation checkpoints, and generates CSP-hardened static HTML audit dashboards.
+2. **Action Firewall (`PolicyEngine`, `@zenith_protect`, `zenith-mcp`):** Intercepts Python/LangChain/MCP tool calls with deterministic policy decisions (typical p50 `42.2 µs` without audit logging; run `zenith bench-latency` to measure on your machine) using a safe AST evaluator, built-in threat shields (DLP, SSRF, path traversal, SQL/shell injection, cross-call split-secret detection, canary tokens), thread-safe taint tracking, velocity circuit breakers, and optional TTY or local-queue human approval (`zenith approvals` + HTTPS webhook).
+3. **Governance, Metrics & Audit (`zenith sign`, `zenith audit-verify`, `zenith audit-export`, `zenith report`, `GET /metrics`):** Enforces Ed25519/HMAC policy signatures with sequence rollback protection, writes cross-process hash-chained JSONL logs with signed `.head` truncation checkpoints, exports CSV/JSON/JSONL/CEF logs, exposes Prometheus `/metrics`, and generates static HTML audit dashboards.
 
 ---
 
@@ -100,9 +100,9 @@ Run `zenith benchmark`, `zenith bench-fp`, and `zenith bench-latency` to reprodu
 - **Evasion Corpus:** 10/12 adversarial bypass probes caught (2 known bypasses explicitly reported: ROT13 and reversed strings).
 - **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/160 (`0.00%`) with per-tool `shields.injection.fields` scoping.
 - **Latency (`zenith bench-latency`, 1000 iterations):**
-  - Audit OFF: p50 `58.7 µs`, p95 `82.8 µs`, p99 `214.3 µs`
-  - Audit ON: p50 `1991.7 µs`, p95 `3909.6 µs`, p99 `6376.3 µs`
-  - MCP Proxy Check: p50 `25.5 µs`, p95 `36.0 µs`, p99 `59.2 µs`
+  - Audit OFF: p50 `42.2 µs`, p95 `78.2 µs`, p99 `91.6 µs`
+  - Audit ON: p50 `1555.2 µs`, p95 `3342.1 µs`, p99 `4513.7 µs`
+  - MCP Proxy Check: p50 `23.1 µs`, p95 `46.0 µs`, p99 `66.2 µs`
   - Audit ON is slower because every decision acquires a cross-process file lock, computes a SHA-256 hash-chain/MAC entry, and flushes/fsyncs the JSONL record to disk.
   - Measured on Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 151 Stepping 2, GenuineIntel / Python 3.12.2; reproduce with `zenith bench-latency`.
 

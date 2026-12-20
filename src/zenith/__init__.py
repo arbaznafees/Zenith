@@ -20,7 +20,7 @@ from zenith.proxy.tracer import PolicyTracer
 from zenith.sdk.decorators import zenith_protect
 from zenith.sdk.langchain import protect_langchain_tools
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = [
     "Decision",
     "RiskLevel",
