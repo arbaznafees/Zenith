@@ -285,6 +285,7 @@ class AuditLogger:
         mode: Optional[str] = None,
         would_block: Optional[bool] = None,
         would_have: Optional[str] = None,
+        canary: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Record an evaluation event to the JSONL audit file with tamper-evident hash chaining."""
         if not self.enabled:
@@ -327,6 +328,8 @@ class AuditLogger:
                     entry["would_block"] = bool(would_block)
                 if would_have is not None:
                     entry["would_have"] = would_have
+                if canary is not None:
+                    entry["canary"] = bool(canary)
 
                 entry_hash = _canonical_entry_hash(entry)
                 entry["entry_hash"] = entry_hash

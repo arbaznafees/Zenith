@@ -11,6 +11,9 @@
 - **Local Approval Queue & Webhook Notifications (`zenith approvals`):**
   - Added optional `approval` block (`mode: tty | queue`, `directory`, `timeout_seconds`, HTTPS-only `notify_webhook`) in `zenith.yaml`.
   - Added HMAC-signed pending/decision files with single-use consumption, expiry checks, Slack-compatible HTTPS webhooks (5s timeout, no redirects, 1 retry), and `zenith approvals list|show|approve|deny`.
+- **Canary Tokens (`zenith canary generate`, `zenith.core.canary`):**
+  - Added non-functional decoy token generation (`aws`, `github`, `generic`) stored in `.zenith/canaries.json`.
+  - Added raw and decoded canary detection (`canary-token-triggered`, `canary: true`, `[REDACTED:CANARY]` audit masking).
 
 ## [0.6.0] - 2026-12-20
 ### Added

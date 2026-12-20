@@ -229,6 +229,9 @@ def create_app(
             )
 
         def _protect_str(val: str, purpose: str) -> Optional[str]:
+            if engine.canary_registry.inspect_text(val) is not None:
+                blocked_entities.add("CANARY")
+                return None
             res = protector.protect(val, task=cfg.task, purpose=purpose)
             _merge_findings(finding_counts, res, max_risk)
             if res.decision == "BLOCK":
@@ -375,6 +378,16 @@ def create_app(
                 # Inspect response content
                 c_content = c_msg.get("content")
                 if isinstance(c_content, str):
+                    if engine.canary_registry.inspect_text(c_content) is not None:
+                        return _json_reply(
+                            403,
+                            {
+                                "error": {
+                                    "message": "Upstream response blocked by Zenith canary policy.",
+                                    "blocked_entities": ["CANARY"],
+                                }
+                            },
+                        )
                     resp_res = protector.inspect_response(c_content, task=cfg.task)
                     _merge_findings(finding_counts, resp_res, max_risk)
                     if resp_res.decision == "BLOCK":

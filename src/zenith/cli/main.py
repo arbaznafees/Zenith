@@ -37,6 +37,8 @@ app = typer.Typer(
 )
 approvals_app = typer.Typer(name="approvals", help="Manage local pending approval requests.")
 app.add_typer(approvals_app, name="approvals")
+canary_app = typer.Typer(name="canary", help="Generate and manage canary decoy tokens.")
+app.add_typer(canary_app, name="canary")
 def _get_package_version() -> str:
     try:
         from importlib.metadata import version
@@ -946,6 +948,38 @@ def approvals_deny(
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
     console.print(f"Denied request {dec['id']}.")
+
+
+@canary_app.command("generate")
+def canary_generate(
+    token_type: str = typer.Option("generic", "--type", "-t", help="Canary token type: aws, github, or generic"),
+    count: int = typer.Option(1, "--count", "-n", help="Number of canary tokens to generate"),
+    file: str = typer.Option(".zenith/canaries.json", "--file", "-f", help="Path to canaries.json"),
+) -> None:
+    """Generate non-functional decoy canary tokens and store them in .zenith/canaries.json."""
+    from datetime import datetime, timezone
+
+    from zenith.core.canary import generate_canary_token, save_canaries
+
+    if count < 1 or count > 100:
+        console.print("[red]Error:[/red] --count must be between 1 and 100.")
+        raise typer.Exit(1)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    created: list[dict[str, str]] = []
+    try:
+        for _ in range(count):
+            tok = generate_canary_token(token_type)
+            created.append({"type": token_type.lower(), "value": tok, "created_at": now_iso})
+    except ValueError as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+
+    target_path = Path(file)
+    perm_note = save_canaries(target_path, created)
+    for item in created:
+        typer.echo(item["value"])
+    console.print(f"Saved {len(created)} canary token(s) to {target_path} ({perm_note}).")
 
 
 @app.command()

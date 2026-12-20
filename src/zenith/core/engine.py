@@ -2,11 +2,13 @@
 
 import logging
 import os
+import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from zenith.core.audit import AuditLogger, keyed_fingerprint
+from zenith.core.canary import CanaryRegistry
 from zenith.core.context import SignedTaskContext, get_current_context
 from zenith.core.evaluator import SafeASTEvaluator, is_finite_number, safe_interpolate
 from zenith.core.exceptions import (
@@ -84,6 +86,8 @@ class PolicyEngine:
         )
         self.taint_detector = TaintDetector()
         self.split_secret_detector = SplitSecretDetector()
+        self.canary_registry = CanaryRegistry()
+        self._warned_canaries: Set[str] = set()
         self.circuit_breaker = VelocityCircuitBreaker()
         self._task_call_counts: Dict[str, int] = {}
         self._task_lock = threading.Lock()
@@ -148,6 +152,15 @@ class PolicyEngine:
         self.metrics.inc_decision(effective_decision, self.mode)
         self.metrics.inc_rule_hit(result.rule_id)
 
+        is_canary = result.rule_id == "canary-token-triggered"
+        if is_canary and self.mode == "monitor":
+            fp_key = str((result.metadata or {}).get("canary_fingerprint", "canary"))
+            with self._task_lock:
+                if fp_key not in self._warned_canaries:
+                    sys.stderr.write("CANARY TOKEN TRIGGERED (monitor mode): violation logged, NOT blocked.\n")
+                    sys.stderr.flush()
+                    self._warned_canaries.add(fp_key)
+
         if self.audit_logger.enabled:
             # Extract tool category and metric value if configured in policy
             tool_policy = self.policy.tools.get(tool_name)
@@ -164,11 +177,12 @@ class PolicyEngine:
 
             # Log audit entry
             active_ctx = context or get_current_context(require_context=False)
-            audit_args = (
-                {"_redacted": "[REDACTED:SPLIT_SECRET]"}
-                if result.rule_id == "split-secret-dlp"
-                else args
-            )
+            if is_canary:
+                audit_args: Any = self.canary_registry.redact_canaries(args)
+            elif result.rule_id == "split-secret-dlp":
+                audit_args = {"_redacted": "[REDACTED:SPLIT_SECRET]"}
+            else:
+                audit_args = args
             self.audit_logger.log(
                 decision=result.decision,
                 tool_name=tool_name,
@@ -188,6 +202,7 @@ class PolicyEngine:
                 mode=self.mode,
                 would_block=would_block,
                 would_have=result.would_have.value if result.would_have else None,
+                canary=True if is_canary else None,
             )
 
         return result
@@ -272,6 +287,21 @@ class PolicyEngine:
             trace.append("context: none")
 
         tool_policy_opt: Optional[ToolPolicy] = self.policy.tools.get(tool_name)
+
+        # 1b. Canary Token Detection (runs even before custom rules)
+        if self.canary_registry.has_canaries():
+            canary_hit = self.canary_registry.inspect_arguments(args)
+            if canary_hit is not None:
+                canary_fp = keyed_fingerprint(canary_hit) or "canary"
+                trace.append("canary: BLOCK (canary-token-triggered)")
+                return EvaluationResult(
+                    decision=Decision.BLOCK,
+                    rule_id="canary-token-triggered",
+                    reason="Registered canary decoy token detected in tool arguments.",
+                    risk_level=RiskLevel.CRITICAL,
+                    metadata={"canary": True, "canary_fingerprint": canary_fp},
+                    trace=trace,
+                )
 
         # 2. Autonomous Threat Shield Inspection (DLP, SSRF, Path Traversal, Injections)
         if self.policy.builtin_shields:
