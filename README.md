@@ -77,7 +77,7 @@ zenith-mcp --policy zenith.yaml --require-signed --pin-file zenith_pins.json -- 
 ## How is this different from MCP gateways, prompt-injection filters, and DLP tools?
 
 - **vs. Standalone MCP Gateways:** Zenith pairs MCP stdio proxying (batch inspection, persisted TOFU pins, cross-thread taint tracking) with an in-process Python/LangChain SDK and an OpenAI-compatible LLM privacy gateway sharing one policy and audit ledger.
-- **vs. Prompt-Injection Classifiers:** Classifier filters are probabilistic. Zenith treats deterministic controls—safe AST rules, `allowed_tools` task scope, `sql_is_single_select`, `email_domains_all_in`, velocity circuit breakers, and checksum-verified DLP—as the primary perimeter, with optional Tier 2 Gemini semantic verification (`zenith-ai[semantic]`) only where rules are insufficient.
+- **vs. Prompt-Injection Classifiers:** Classifier filters are probabilistic. Zenith treats deterministic controls (safe AST rules, `allowed_tools` task scope, `sql_is_single_select`, `email_domains_all_in`, velocity circuit breakers, and checksum-verified DLP) as the primary perimeter, with optional Tier 2 Gemini semantic verification (`zenith-ai[semantic]`) only where rules are insufficient.
 - **vs. Traditional Network DLP:** Network DLP operates after data leaves the process or lacks agent context. Zenith tokenises/redacts inside your process before LLM egress, binds authorization to a signed `TaskContext`, and gates downstream tool execution.
 
 ---
@@ -126,4 +126,4 @@ The following adversarial evasion techniques are currently **undetected** or **b
 - `split-secret audit fragments`: an earlier fragment of a split secret may already be written to the append-only audit log as an `ALLOW` entry before the second fragment arrives
 - `deep nesting` beyond the configured shield recursion limit (which fails closed by blocking with an inspection-limit error rather than inspecting deeper levels)
 
-See [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), [docs/privacy.md](docs/privacy.md), and [docs/REVIEW_FIXES.md](docs/REVIEW_FIXES.md) for full details.
+See [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), and [docs/privacy.md](docs/privacy.md) for full details.

@@ -251,7 +251,7 @@ def test_gateway_also_protects_tool_result_messages(tmp_path):
 
 # ============================================================ F. honesty, benchmarks, hygiene
 def test_repo_hygiene_files_exist():
-    for f in ("LICENSE", "SECURITY.md", "THREAT_MODEL.md", "CHANGELOG.md", "docs/REVIEW_FIXES.md"):
+    for f in ("LICENSE", "SECURITY.md", "THREAT_MODEL.md", "CHANGELOG.md"):
         assert (ROOT / f).exists(), f
     assert "Apache License" in (ROOT / "LICENSE").read_text()
 
@@ -260,8 +260,6 @@ def test_docs_make_no_absolute_security_claims():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "Zero-Escape" not in readme and "100%" not in readme and "Limitations" in readme
     assert "Zero-Escape" not in (ROOT / "src/zenith/cli/benchmark.py").read_text(encoding="utf-8")
-    plan = (ROOT / "ENGINEERING_PLAN.md").read_text(encoding="utf-8")
-    assert "hatchling" not in plan
 
 
 def test_version_is_bumped():

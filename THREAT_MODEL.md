@@ -21,7 +21,7 @@
 ## 4. What Zenith Does NOT Protect Against (Explicit Out-of-Scope Limits)
 - **Compromised Host / Root Access:** An attacker with code execution or root/admin access in the Zenith process can bypass in-process decorators, read `InMemoryVault` memory, or tamper with local `.state`/audit files unless anchored externally.
 - **Strong Encryption / Steganography:** Arbitrary encrypted or steganographic payloads cannot be decoded or inspected by `AutonomousThreatShield`.
-- **Cross-Call Chunking:** Secrets split across multiple independent tool calls (e.g., 4 chars per call) are not reassembled across calls.
+- **Cross-Session / Long-Window Chunking:** Split secrets are detected only within the same session's sliding window (last 20 calls / 8 KB tail, 10-minute TTL); secrets split across sessions or wider gaps are not reassembled.
 - **DNS Rebinding:** Argument-time DNS checks cannot stop TOCTOU DNS rebinding; production deployments must enforce network-level egress filtering.
 - **Malicious First-Contact MCP Server:** TOFU pinning (`--pin-file`) trusts the initial clean-looking `tools/list` fingerprint if no taint patterns match.
 - **LLM-Judge Weaknesses:** Optional Tier 2 semantic verification depends on an external LLM and is subject to model error; deterministic Tier 1 rules and least-privilege DB/network permissions remain primary controls.

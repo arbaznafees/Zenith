@@ -57,9 +57,9 @@
 - Policy helpers: `email_domains_all_in`, `sql_is_single_select`, `is_finite_number`, `non_negative`.
 - Signed `allowed_tools` and `max_calls` task scope in `SignedTaskContext`.
 - Verhoeff Aadhaar checksum, GSTIN mod-36 checksum, IFSC, UPI ID, contextual Indian mobile, and per-tool `shields` field scoping.
-- Hypothesis property-based tests, benign corpus (`tests/corpus/benign.jsonl`), `LICENSE`, `SECURITY.md`, `THREAT_MODEL.md`, `docs/privacy.md`, `docs/REVIEW_FIXES.md`.
+- Hypothesis property-based tests, benign corpus (`tests/corpus/benign.jsonl`), `LICENSE`, `SECURITY.md`, `THREAT_MODEL.md`, `docs/privacy.md`.
 
-### Security Fixes (Phase 1 & 2)
+### Security Fixes
 - Enforced policy signature verification outside untrusted YAML (`require_signed`, `ZENITH_REQUIRE_SIGNED_POLICY`, `.sig` auto-verification, single-read bytes check, Ed25519 + sequence rollback protection).
 - Fixed >4 KB audit tail-chain reset, added cross-process file locking, signed `.head` truncation checkpoints, keyed `ZENITH_AUDIT_KEY` entry MACs and redaction, DLP masking over all logged strings, and 2 KB string truncation.
 - Hardened `zenith-mcp` against batch-call bypasses, malformed JSON/params, cross-thread taint loss (`TaintState`), untrusted `_meta` context forging, and cross-restart rug-pulls (`--pin-file`).
