@@ -1,0 +1,40 @@
+site_name: Zenith
+site_description: Local-first runtime security, privacy gateway, and task-bound authorization for AI agents.
+site_url: https://arbaznafees.github.io/Zenith/
+repo_url: https://github.com/arbaznafees/Zenith
+repo_name: arbaznafees/Zenith
+
+theme:
+  name: material
+  palette:
+    - scheme: slate
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to light mode
+    - scheme: default
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to dark mode
+
+nav:
+  - Home: index.md
+  - Install: install.md
+  - Quickstarts:
+      - Python Decorator: quickstart/decorator.md
+      - MCP Proxy: quickstart/mcp-proxy.md
+      - OpenAI Gateway: quickstart/gateway.md
+      - Privacy Protector: quickstart/privacy.md
+  - Guides:
+      - Claude Desktop: guides/claude-desktop.md
+      - LangChain: guides/langchain.md
+      - OpenAI SDK: guides/openai-sdk.md
+  - Concepts:
+      - Policies and Rules: concepts/policies.md
+      - Monitor Mode and Rollout: concepts/monitor-mode.md
+      - Audit Log and Verification: concepts/audit.md
+      - Limitations: concepts/limitations.md
+  - Privacy Reference: privacy.md

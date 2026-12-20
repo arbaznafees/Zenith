@@ -61,6 +61,10 @@ dev = [
     "types-PyYAML>=6.0.12",
     "tomli>=2.0.0; python_version < '3.11'",
 ]
+docs = [
+    "mkdocs>=1.6.0",
+    "mkdocs-material>=9.5.0",
+]
 all = [
     "zenith-ai[semantic,crypto,gateway,privacy,dev]",
 ]
