@@ -78,16 +78,16 @@ Run `zenith benchmark`, `zenith bench-fp`, `zenith bench-latency`, and `zenith b
 - **Attack Regression Suite:** 20/20 known regression vectors mitigated.
 - **Evasion Corpus:** 38/40 adversarial bypass probes caught (2 known bypasses explicitly reported: ROT13 and reversed strings).
 - **Benign Corpus False-Positive Rate (`tests/corpus/benign.jsonl`):** 0/210 (`0.00%`) after tuning credit-card IIN prefixes and per-tool `shields.injection.fields` scoping.
-- **Latency (`zenith bench-latency`, 1000 iterations):**
-  - Audit OFF: p50 `48.3 µs`, p95 `82.4 µs`, p99 `216.2 µs`
-  - Audit ON: p50 `1279.7 µs`, p95 `3159.4 µs`, p99 `4678.2 µs`
-  - MCP Proxy Check: p50 `30.2 µs`, p95 `50.3 µs`, p99 `178.1 µs`
+- **Latency (`zenith bench-latency`, 1000 iterations, median of 3 runs):**
+  - Audit OFF: p50 `105.1 µs`, p95 `277.5 µs`, p99 `500.2 µs`
+  - Audit ON: p50 `2826.4 µs`, p95 `5996.0 µs`, p99 `8730.0 µs`
+  - MCP Proxy Check: p50 `84.3 µs`, p95 `212.6 µs`, p99 `878.8 µs`
   - Audit ON is slower because every decision acquires a cross-process file lock, computes a SHA-256 hash-chain/MAC entry, and flushes/fsyncs the JSONL record to disk.
-- **Gateway Overhead (`zenith bench-gateway`, 64 requests per concurrency level):**
-  - Concurrency 1: Direct p50 `0.28 ms`, Gateway p50 `0.92 ms`, Added p50 `0.64 ms`, `892.7 req/s`
-  - Concurrency 8: Direct p50 `0.33 ms`, Gateway p50 `0.72 ms`, Added p50 `0.39 ms`, `1285.9 req/s`
-  - Concurrency 32: Direct p50 `0.27 ms`, Gateway p50 `1.05 ms`, Added p50 `0.78 ms`, `807.0 req/s`
-- Measured on Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 151 Stepping 2, GenuineIntel / Python 3.12.2; reproduce with `zenith bench-latency` and `zenith bench-gateway`.
+- **Gateway Overhead (`zenith bench-gateway`, 64 requests per concurrency level, median of 3 runs):**
+  - Concurrency 1: Direct p50 `0.68 ms`, Gateway p50 `2.03 ms`, Added p50 `1.21 ms`, `393.0 req/s`
+  - Concurrency 8: Direct p50 `0.60 ms`, Gateway p50 `1.87 ms`, Added p50 `1.26 ms`, `493.6 req/s`
+  - Concurrency 32: Direct p50 `0.62 ms`, Gateway p50 `2.41 ms`, Added p50 `1.74 ms`, `395.7 req/s`
+- Measured on a Windows laptop (`Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 151 Stepping 2, GenuineIntel / Python 3.12.2`); numbers vary with machine load, run `zenith bench-latency` and `zenith bench-gateway` on your own hardware.
 
 ## Limitations
 
