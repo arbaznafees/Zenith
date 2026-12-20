@@ -1,12 +1,20 @@
-# Zenith
+<div align="center">
 
-Local-first runtime security, privacy gateway, and task-bound authorization for AI agents.
+<img src="assets/zenith-banner.svg" alt="Zenith — Inspect, Protect, Enforce, Audit">
+
+<br>
+
+**Local-first runtime security, privacy gateway, and task-bound authorization for AI agents.**
 
 [![CI](https://github.com/arbaznafees/Zenith/actions/workflows/ci.yml/badge.svg)](https://github.com/arbaznafees/Zenith/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/zenith-ai.svg)](https://pypi.org/project/zenith-ai/)
 [![Python versions](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://github.com/arbaznafees/Zenith)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue.svg)](https://arbaznafees.github.io/Zenith/)
+
+[Install](#install) · [What it does](#what-it-does) · [Quickstart](#quickstart) · [Measured results](#measured-results) · [Limitations](#limitations)
+
+</div>
 
 ## Install
 
