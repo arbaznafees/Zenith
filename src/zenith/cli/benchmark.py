@@ -691,7 +691,7 @@ def render_benchmark_table(results: List[ExploitResult]) -> None:
 
 
 def run_evasion_corpus() -> List[ExploitResult]:
-    """Run adversarial evasion corpus including known bypassed cases (split secrets, rot13/reversed)."""
+    """Run adversarial evasion corpus including known bypassed cases (rot13/reversed)."""
     import base64
     import codecs
     import tempfile

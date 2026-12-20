@@ -1,5 +1,7 @@
 """Core decision engine evaluating context, Tier 1, Tier 2, and Tier 3."""
 
+import logging
+import os
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -13,16 +15,46 @@ from zenith.core.exceptions import (
 )
 from zenith.core.rate_limit import VelocityCircuitBreaker
 from zenith.core.shields import AutonomousThreatShield
+from zenith.core.split_secret import SplitSecretDetector
 from zenith.core.taint import TaintDetector, TaintState, get_session_taint_reason, is_session_tainted
 from zenith.core.types import Decision, EvaluationResult, RiskLevel
 from zenith.policies.schema import Tier1Rule, ToolPolicy, ZenithPolicy
+
+_MODE_LOGGER = logging.getLogger("zenith.mode")
+
+
+def resolve_mode(explicit_mode: Optional[str] = None, policy_mode: Optional[str] = None) -> str:
+    """Resolve enforcement mode with fail-closed precedence: explicit > ZENITH_MODE > policy > enforce."""
+    candidate = explicit_mode
+    source = "argument"
+    if candidate is None:
+        env_val = os.environ.get("ZENITH_MODE")
+        if env_val is not None and env_val.strip():
+            candidate = env_val
+            source = "ZENITH_MODE"
+    if candidate is None:
+        candidate = policy_mode
+        source = "policy.mode"
+    if candidate is None:
+        return "enforce"
+
+    norm = str(candidate).strip().lower()
+    if norm in ("enforce", "monitor"):
+        return norm
+    _MODE_LOGGER.warning(
+        "Invalid Zenith mode %r from %s; failing closed to 'enforce'.",
+        candidate,
+        source,
+    )
+    return "enforce"
 
 
 class PolicyEngine:
     """Evaluates proposed tool actions against loaded Zenith policies and TaskContext."""
 
-    def __init__(self, policy: ZenithPolicy):
+    def __init__(self, policy: ZenithPolicy, mode: Optional[str] = None):
         self.policy = policy
+        self.mode = resolve_mode(mode, policy.mode)
         self.audit_logger = AuditLogger(
             log_path=policy.audit_log,
             enabled=bool(policy.audit_log != "disabled"),
@@ -34,6 +66,7 @@ class PolicyEngine:
             max_inspect_bytes=policy.max_inspect_bytes,
         )
         self.taint_detector = TaintDetector()
+        self.split_secret_detector = SplitSecretDetector()
         self.circuit_breaker = VelocityCircuitBreaker()
         self._task_call_counts: Dict[str, int] = {}
         self._task_lock = threading.Lock()
@@ -70,11 +103,29 @@ class PolicyEngine:
         # Finalize breaker reservation immediately for terminal decisions (ALLOW / BLOCK)
         if result._reservation_id is not None:
             if result.decision == Decision.BLOCK:
-                self.circuit_breaker.finalize(result._reservation_id, approved=False)
+                if self.mode == "monitor":
+                    self.circuit_breaker.finalize(result._reservation_id, approved=False)
+                else:
+                    self.circuit_breaker.finalize(result._reservation_id, approved=False)
                 result._reservation_id = None
             elif result.decision == Decision.ALLOW:
                 self.circuit_breaker.finalize(result._reservation_id, approved=True)
                 result._reservation_id = None
+            elif result.decision == Decision.REQUIRE_APPROVAL and self.mode == "monitor":
+                self.circuit_breaker.finalize(result._reservation_id, approved=True)
+                result._reservation_id = None
+
+        would_block = False
+        if self.mode == "monitor" and result.decision in (Decision.BLOCK, Decision.REQUIRE_APPROVAL):
+            would_block = True
+            result.would_have = result.decision
+            result.decision = Decision.ALLOW
+            result.enforced = False
+            result.mode = "monitor"
+        else:
+            result.enforced = True
+            result.would_have = None
+            result.mode = self.mode
 
         if self.audit_logger.enabled:
             # Extract tool category and metric value if configured in policy
@@ -92,10 +143,15 @@ class PolicyEngine:
 
             # Log audit entry
             active_ctx = context or get_current_context(require_context=False)
+            audit_args = (
+                {"_redacted": "[REDACTED:SPLIT_SECRET]"}
+                if result.rule_id == "split-secret-dlp"
+                else args
+            )
             self.audit_logger.log(
                 decision=result.decision,
                 tool_name=tool_name,
-                args=args,
+                args=audit_args,
                 reason=result.reason,
                 risk_level=result.risk_level,
                 latency_us=latency_us,
@@ -108,6 +164,9 @@ class PolicyEngine:
                 metric_value=metric_value,
                 policy_id=self.policy.policy_id,
                 policy_sha256=self.policy.policy_sha256,
+                mode=self.mode,
+                would_block=would_block,
+                would_have=result.would_have.value if result.would_have else None,
             )
 
         return result
@@ -214,6 +273,22 @@ class PolicyEngine:
                     reason=f"Autonomous Threat Shield violation ({threat.category}): {threat.description}",
                     risk_level=RiskLevel.CRITICAL,
                     metadata=meta,
+                    trace=trace,
+                )
+            session_key = (
+                (active_context.agent_id or active_context.task_id)
+                if active_context is not None
+                else "__default__"
+            )
+            split_match = self.split_secret_detector.inspect_and_record(session_key, args)
+            if split_match is not None:
+                trace.append(f"split-secret: BLOCK ({split_match.category})")
+                return EvaluationResult(
+                    decision=Decision.BLOCK,
+                    rule_id="split-secret-dlp",
+                    reason=f"Autonomous Threat Shield violation ({split_match.category}): {split_match.description}",
+                    risk_level=RiskLevel.CRITICAL,
+                    metadata={"threat_category": split_match.category},
                     trace=trace,
                 )
             trace.append("shields: passed")
