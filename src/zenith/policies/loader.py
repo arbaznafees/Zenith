@@ -264,6 +264,10 @@ def verify_policy_signature(
                 if pub_env:
                     pub_path = Path(pub_env)
                     pem_bytes = pub_path.read_bytes() if pub_path.exists() else pub_env.encode("utf-8")
+            if pem_bytes is None:
+                local_pub = p.parent / ".zenith" / "keys" / "public.pem"
+                if local_pub.exists():
+                    pem_bytes = local_pub.read_bytes()
             if not pem_bytes:
                 return False
             from cryptography.hazmat.primitives import serialization
