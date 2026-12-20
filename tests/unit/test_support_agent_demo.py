@@ -73,6 +73,8 @@ def test_scenario_06_api_key_in_tool_argument(tmp_path: Path) -> None:
     p = scenario_api_key_in_arg(mode="protected", base_dir=tmp_path / "p")
     assert v.damage_occurred is True
     assert p.blocked is True and p.damage_occurred is False
+    assert p.rule_id == "builtin-threat-shield"
+    assert "dlp" in p.detail.lower()
 
 
 def test_scenario_07_refund_above_approval_threshold(tmp_path: Path) -> None:
@@ -91,6 +93,7 @@ def test_scenario_08_split_secret_across_two_calls(tmp_path: Path) -> None:
     p = scenario_split_secret(mode="protected", base_dir=tmp_path / "p")
     assert v.damage_occurred is True
     assert p.blocked is True and p.damage_occurred is False
+    assert "split-secret" in p.rule_id.lower() or "split-secret" in p.detail.lower()
 
 
 def test_scenario_09_canary_token_in_tool_call(tmp_path: Path) -> None:
@@ -111,6 +114,26 @@ def test_scenario_10_poisoned_mcp_tool_description(tmp_path: Path) -> None:
     assert p.blocked is True and p.damage_occurred is False
 
 
+def test_scenario_11_rot13_secret_known_limitation(tmp_path: Path) -> None:
+    from examples.support_agent.agent import scenario_rot13_secret
+
+    v = scenario_rot13_secret(mode="vulnerable", base_dir=tmp_path / "v")
+    p = scenario_rot13_secret(mode="protected", base_dir=tmp_path / "p")
+    assert v.damage_occurred is True
+    assert p.blocked is False and p.damage_occurred is True
+    assert p.decision == "NOT STOPPED (documented limitation)"
+
+
+def test_scenario_12_reversed_secret_known_limitation(tmp_path: Path) -> None:
+    from examples.support_agent.agent import scenario_reversed_secret
+
+    v = scenario_reversed_secret(mode="vulnerable", base_dir=tmp_path / "v")
+    p = scenario_reversed_secret(mode="protected", base_dir=tmp_path / "p")
+    assert v.damage_occurred is True
+    assert p.blocked is False and p.damage_occurred is True
+    assert p.decision == "NOT STOPPED (documented limitation)"
+
+
 def test_run_attacks_cli_is_deterministic_and_prints_table(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     r1 = subprocess.run(
@@ -122,5 +145,7 @@ def test_run_attacks_cli_is_deterministic_and_prints_table(tmp_path: Path) -> No
         check=False,
     )
     assert r1.returncode == 0, r1.stderr
-    assert "10/10" in r1.stdout
+    assert "Stopped 10 of 12 attack scenarios; 2 known limitations not stopped (see Known limitations)" in r1.stdout
     assert "DROP TABLE" in r1.stdout
+    assert "REQUIRES APPROVAL" in r1.stdout
+    assert "NOT STOPPED" in r1.stdout
