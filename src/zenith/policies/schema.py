@@ -102,6 +102,7 @@ class ZenithPolicy(BaseModel):
     version: str = "1.0"
     policy_id: str
     default_action: Decision = Decision.BLOCK
+    mode: Optional[Literal["enforce", "monitor"]] = None
     builtin_shields: bool = True
     strict_taint_block: bool = False
     airgapped: bool = False

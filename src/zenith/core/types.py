@@ -30,4 +30,7 @@ class EvaluationResult(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict)
     prompt_message: Optional[str] = None
     trace: List[str] = Field(default_factory=list)
+    enforced: bool = True
+    would_have: Optional[Decision] = None
+    mode: str = "enforce"
     _reservation_id: Optional[str] = PrivateAttr(default=None)

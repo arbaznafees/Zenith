@@ -105,21 +105,97 @@ tools:
 """
 
 
+VALID_INIT_TEMPLATES = ("finance", "support", "devops", "minimal")
+
+
 @app.command()
 def init(
-    path: str = typer.Option("zenith.yaml", "--path", "-p", help="Destination path for zenith.yaml"),
+    path: Optional[str] = typer.Option(None, "--path", "-p", help="Legacy destination path for zenith.yaml"),
+    template: Optional[str] = typer.Option(
+        None, "--template", "-t", help="Policy template (finance, support, devops, minimal)"
+    ),
+    dir_path: Optional[str] = typer.Option(None, "--dir", "-d", help="Target directory for policy, keys, and signature"),
+    force: bool = typer.Option(False, "--force", "-f", help="Overwrite existing policy, signature, or keys"),
 ) -> None:
-    """Initialize a starter zenith.yaml security policy."""
-    dest = Path(path)
-    if dest.exists():
-        console.print(f"[yellow]Policy file already exists at {dest}. Skipping creation.[/yellow]")
+    """Initialize a signed zenith.yaml security policy and Ed25519 keypair."""
+    import importlib.resources
+
+    from zenith.policies.loader import generate_ed25519_keypair, sign_policy
+
+    # Preserve legacy `zenith init --path <file>` behavior when --template/--dir are not used
+    if path is not None and template is None and dir_path is None:
+        dest = Path(path)
+        if dest.exists() and not force:
+            console.print(f"[red]Error:[/red] Policy file already exists at {dest}. Use --force to overwrite.")
+            raise typer.Exit(1)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(SAMPLE_POLICY, encoding="utf-8")
+        console.print(
+            Panel(
+                f"[green]Initialized Zenith policy at [bold]{dest.resolve()}[/bold][/green]\n"
+                "Run [bold cyan]zenith test[/bold cyan] to verify policies, or protect tools with [bold]zenith_protect()[/bold].",
+                title="Zenith Sentinel",
+            )
+        )
         return
 
-    dest.write_text(SAMPLE_POLICY, encoding="utf-8")
+    tpl_name = (template or "minimal").strip().lower()
+    if tpl_name not in VALID_INIT_TEMPLATES:
+        console.print(
+            f"[red]Error:[/red] Unknown template '{template}'. "
+            f"Valid templates: {', '.join(VALID_INIT_TEMPLATES)}"
+        )
+        raise typer.Exit(1)
+
+    target_dir = Path(dir_path or ".")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    pol_path = target_dir / "zenith.yaml"
+    sig_path = target_dir / "zenith.yaml.sig"
+    keys_dir = target_dir / ".zenith" / "keys"
+    priv_path = keys_dir / "private.pem"
+    pub_path = keys_dir / "public.pem"
+
+    existing = [p for p in (pol_path, sig_path, priv_path, pub_path) if p.exists()]
+    if existing and not force:
+        console.print(
+            f"[red]Error:[/red] Refusing to overwrite existing file(s): "
+            f"{', '.join(str(p) for p in existing)}. Re-run with --force to overwrite."
+        )
+        raise typer.Exit(1)
+
+    yaml_text = (
+        importlib.resources.files("zenith.templates").joinpath(f"{tpl_name}.yaml").read_text(encoding="utf-8")
+    )
+    pol_path.write_text(yaml_text, encoding="utf-8")
+
+    keys_dir.mkdir(parents=True, exist_ok=True)
+    generate_ed25519_keypair(priv_path, pub_path)
+    try:
+        os.chmod(priv_path, 0o600)
+    except OSError:
+        pass
+    sign_policy(pol_path, private_key_pem=priv_path.read_bytes())
+
+    gitignore_path = target_dir / ".gitignore"
+    ignore_entry = ".zenith/keys/"
+    if gitignore_path.exists():
+        existing_gi = gitignore_path.read_text(encoding="utf-8")
+        lines = [ln.strip() for ln in existing_gi.splitlines()]
+        if ignore_entry not in lines:
+            sep = "" if (not existing_gi or existing_gi.endswith("\n")) else "\n"
+            gitignore_path.write_text(existing_gi + sep + ignore_entry + "\n", encoding="utf-8")
+    else:
+        gitignore_path.write_text(ignore_entry + "\n", encoding="utf-8")
+
     console.print(
         Panel(
-            f"[green]Initialized Zenith policy at [bold]{dest.resolve()}[/bold][/green]\n"
-            "Run [bold cyan]zenith test[/bold cyan] to verify policies, or protect tools with [bold]zenith_protect()[/bold].",
+            f"[green]Initialized signed '{tpl_name}' policy at [bold]{pol_path.resolve()}[/bold][/green]\n"
+            f"Keys:      {keys_dir.resolve()} (private key 0600, ignored in .gitignore)\n"
+            f"Signature: {sig_path.resolve()}\n\n"
+            "[bold]Next steps (roll out safely):[/bold]\n"
+            "  1. Start in monitor mode: [bold cyan]set ZENITH_MODE=monitor[/bold cyan] (POSIX: export ZENITH_MODE=monitor)\n"
+            "  2. Review what would be blocked: [bold cyan]zenith monitor-report zenith_audit.jsonl[/bold cyan]\n"
+            "  3. Switch to enforce mode: [bold cyan]set ZENITH_MODE=enforce[/bold cyan]",
             title="Zenith Sentinel",
         )
     )
@@ -584,6 +660,9 @@ def gateway(
     policy: str = typer.Option("zenith.yaml", "--policy", "-p", help="Path to zenith.yaml action policy"),
     host: str = typer.Option("127.0.0.1", "--host", help="Bind host (default localhost)"),
     port: int = typer.Option(8787, "--port", help="Bind port"),
+    mode: Optional[str] = typer.Option(
+        None, "--mode", help="Action policy mode: enforce or monitor (Privacy Protector always enforces)"
+    ),
 ) -> None:
     """Start the local OpenAI-compatible Zenith Privacy & Action Gateway."""
     try:
@@ -597,8 +676,51 @@ def gateway(
 
     priv_pol = PrivacyPolicy.from_yaml(privacy_policy)
     act_pol = PolicyLoader.load_from_file(policy)
-    fastapi_app = create_app(protector=Protector(priv_pol), engine=PolicyEngine(act_pol))
+    fastapi_app = create_app(protector=Protector(priv_pol), engine=PolicyEngine(act_pol, mode=mode))
     uvicorn.run(fastapi_app, host=host, port=port)
+
+
+@app.command("monitor-report")
+def monitor_report(
+    audit_file: str = typer.Argument("zenith_audit.jsonl", help="Path to audit JSONL log file"),
+) -> None:
+    """Summarize would-have-blocked decisions from monitor mode by tool and rule ID."""
+    from collections import Counter
+
+    log_path = Path(audit_file)
+    if not log_path.exists():
+        console.print(f"[red]Error:[/red] Audit log not found: {log_path}")
+        raise typer.Exit(1)
+
+    counts: Counter[tuple[str, str, str]] = Counter()
+    total_events = 0
+    with open(log_path, "r", encoding="utf-8") as f:
+        for line in f:
+            line_str = line.strip()
+            if not line_str:
+                continue
+            try:
+                rec = json.loads(line_str)
+            except json.JSONDecodeError:
+                continue
+            total_events += 1
+            would_block = rec.get("would_block") is True
+            would_have = str(rec.get("would_have") or ("BLOCK" if would_block else ""))
+            if would_block or (rec.get("mode") == "monitor" and would_have in ("BLOCK", "REQUIRE_APPROVAL")):
+                tool_name = str(rec.get("tool_name") or "unknown")
+                rule_id = str(rec.get("rule_id") or "default")
+                counts[(tool_name, rule_id, would_have or "BLOCK")] += 1
+
+    table = Table(title=f"Zenith Monitor Mode Report ({sum(counts.values())} would-have-blocked of {total_events})")
+    table.add_column("Tool", style="bold cyan")
+    table.add_column("Rule ID", style="bold")
+    table.add_column("Would Have", style="yellow")
+    table.add_column("Count", justify="right", style="bold red")
+
+    for (tool_name, rule_id, wh), cnt in counts.most_common():
+        table.add_row(tool_name, rule_id, wh, str(cnt))
+
+    console.print(table)
 
 
 @app.command()

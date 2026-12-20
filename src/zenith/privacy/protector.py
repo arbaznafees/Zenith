@@ -167,7 +167,11 @@ class Protector:
         return raw
 
     def protect(self, text: str, task: Optional[str] = None, purpose: str = "default") -> ProtectResult:
-        """Detect, transform, and verify sensitive spans in `text` before external egress."""
+        """Detect, transform, and verify sensitive spans in `text` before external egress.
+
+        Privacy protection always enforces regardless of `ZENITH_MODE`: monitor mode
+        must never allow raw PII/secrets to be sent to an upstream LLM provider.
+        """
         if self.policy.require_task and (not task or task not in self.policy.tasks):
             risk = _compute_risk([], decision="BLOCK", verification="failed")
             return ProtectResult(

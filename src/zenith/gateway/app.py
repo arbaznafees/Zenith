@@ -101,7 +101,11 @@ def create_app(
     upstream: Optional[UpstreamCallable] = None,
     config: Optional[GatewayConfig] = None,
 ) -> Any:
-    """Create a FastAPI application enforcing privacy protection and tool-call policy gating."""
+    """Create a FastAPI application enforcing privacy protection and tool-call policy gating.
+
+    Note: `protector` always enforces (even if `ZENITH_MODE=monitor`), because monitor mode
+    on privacy protection would forward raw PII/secrets to the upstream LLM provider.
+    """
     try:
         from fastapi import FastAPI, Request
         from fastapi.responses import JSONResponse

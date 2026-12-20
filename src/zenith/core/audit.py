@@ -282,6 +282,9 @@ class AuditLogger:
         policy_id: Optional[str] = None,
         policy_sha256: Optional[str] = None,
         event_type: str = "tool_evaluation",
+        mode: Optional[str] = None,
+        would_block: Optional[bool] = None,
+        would_have: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Record an evaluation event to the JSONL audit file with tamper-evident hash chaining."""
         if not self.enabled:
@@ -317,8 +320,13 @@ class AuditLogger:
                     "user_id": user_id,
                     "args": sanitized_args,
                     "metadata": sanitized_meta,
+                    "mode": mode or "enforce",
                     "prev_hash": prev_hash,
                 }
+                if would_block is not None:
+                    entry["would_block"] = bool(would_block)
+                if would_have is not None:
+                    entry["would_have"] = would_have
 
                 entry_hash = _canonical_entry_hash(entry)
                 entry["entry_hash"] = entry_hash

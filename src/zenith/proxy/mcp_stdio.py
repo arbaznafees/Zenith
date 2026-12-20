@@ -51,6 +51,19 @@ def _jsonrpc_error(msg_id: Any, code: int, message: str, data: Optional[Dict[str
     return {"jsonrpc": "2.0", "id": msg_id, "error": err}
 
 
+_MONITOR_BANNER_LOCK = threading.Lock()
+_MONITOR_BANNER_PRINTED = False
+
+
+def _emit_monitor_banner_once() -> None:
+    global _MONITOR_BANNER_PRINTED
+    with _MONITOR_BANNER_LOCK:
+        if not _MONITOR_BANNER_PRINTED:
+            sys.stderr.write("MONITOR MODE: violations are logged, NOT blocked\n")
+            sys.stderr.flush()
+            _MONITOR_BANNER_PRINTED = True
+
+
 class MCPStdioProxy:
     """Intercepts and authorizes JSON-RPC 2.0 messages between an MCP Client and Server."""
 
@@ -61,8 +74,11 @@ class MCPStdioProxy:
         pin_file: Optional[str] = None,
         allow_tools: Optional[Iterable[str]] = None,
         deny_tools: Optional[Iterable[str]] = None,
+        mode: Optional[str] = None,
     ):
-        self.engine = PolicyEngine(policy)
+        self.engine = PolicyEngine(policy, mode=mode)
+        if self.engine.mode == "monitor":
+            _emit_monitor_banner_once()
         self.default_context = default_context
         self.pin_file: Optional[Path] = Path(pin_file) if pin_file else None
         self.allow_tools: Optional[Set[str]] = set(allow_tools) if allow_tools is not None else None
@@ -471,6 +487,12 @@ def run_cli() -> None:
     parser.add_argument("--pin-file", default=None, help="Path to JSON file for persisted tool fingerprint pins")
     parser.add_argument("--allow-tools", default=None, help="Comma-separated allow-list of permitted MCP tool names")
     parser.add_argument("--deny-tools", default=None, help="Comma-separated deny-list of blocked MCP tool names")
+    parser.add_argument(
+        "--mode",
+        default=None,
+        choices=["enforce", "monitor"],
+        help="Evaluation mode (enforce or monitor). Defaults to ZENITH_MODE/policy.mode/enforce.",
+    )
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Downstream MCP server command and arguments")
 
     args = parser.parse_args()
@@ -503,6 +525,7 @@ def run_cli() -> None:
         pin_file=args.pin_file,
         allow_tools=allow_set,
         deny_tools=deny_set,
+        mode=args.mode,
     )
     code = proxy.run(cmd)
     sys.exit(code)
