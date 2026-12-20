@@ -237,8 +237,17 @@ def test_gateway_upstream_failure_is_not_retried_with_raw_data(tmp_path):
 
 
 def test_gateway_rejects_streaming_instead_of_bypassing_inspection(tmp_path):
-    r = _client(tmp_path, lambda req: _reply("x")).post("/v1/chat/completions", json=dict(BODY, stream=True))
-    assert r.status_code == 400
+    seen = []
+
+    def upstream(req):
+        seen.append(req)
+        return _reply(f"Aadhaar {VALID_AADHAAR}")
+
+    r = _client(tmp_path, upstream).post("/v1/chat/completions", json=dict(BODY, stream=True))
+    assert r.status_code == 403
+    assert seen[0].get("stream") is False
+    assert "data:" not in r.text
+    assert VALID_AADHAAR not in r.text
 
 
 def test_gateway_also_protects_tool_result_messages(tmp_path):

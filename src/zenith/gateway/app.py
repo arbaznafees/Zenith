@@ -1,7 +1,9 @@
 """OpenAI-compatible Privacy & Action Firewall Gateway (`zenith.gateway`).
 
 Security properties enforced:
-- Streaming (`stream: true`) is rejected (HTTP 400) so responses are never forwarded uninspected.
+- Streaming (`stream: true`) is buffered: upstream is always called with `stream: false`,
+  the full response is inspected and gated before any SSE chunk is emitted, and blocked
+  responses return an HTTP error before streaming begins.
 - Every outbound message (user, system, assistant tool_calls, tool results) is protected before egress.
 - Blocked inputs return HTTP 403 with entity types only and never reach the upstream provider.
 - Upstream is called at most once; failures return HTTP 502 without retries or raw fallback.
@@ -14,10 +16,11 @@ import inspect
 import json
 import logging
 import os
+import time
 import urllib.parse
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 from zenith.core.engine import PolicyEngine
 from zenith.core.metrics import MetricsRegistry, render_prometheus_metrics
@@ -110,7 +113,7 @@ def create_app(
     """
     try:
         from fastapi import FastAPI, Request, Response
-        from fastapi.responses import JSONResponse
+        from fastapi.responses import JSONResponse, StreamingResponse
     except ImportError as e:
         raise ImportError(
             "zenith.gateway requires 'fastapi' and 'httpx'. Install with: pip install zenith-ai[gateway]"
@@ -161,7 +164,7 @@ def create_app(
         )
 
     @app.post("/v1/chat/completions")
-    async def chat_completions(request: Request) -> JSONResponse:
+    async def chat_completions(request: Request) -> Response:
         request_id = uuid.uuid4().hex
         if not _check_bearer_auth(request.headers.get("authorization")):
             return _json_reply(401, {"error": {"message": "Unauthorized."}})
@@ -186,21 +189,21 @@ def create_app(
         if not isinstance(body, dict):
             return _json_reply(400, {"error": {"message": "Request body must be a JSON object."}})
 
-        if body.get("stream") is True:
-            return _json_reply(
-                400,
-                {
-                    "error": {
-                        "message": "Streaming is disabled because it bypasses response inspection.",
-                        "code": "streaming_unsupported",
-                    }
-                },
-            )
+        stream_val = body.get("stream", False)
+        if stream_val is not None and not isinstance(stream_val, bool):
+            return _json_reply(400, {"error": {"message": "'stream' must be a boolean."}})
+        wants_stream = bool(stream_val)
+
+        stream_opts = body.get("stream_options")
+        if stream_opts is not None and not isinstance(stream_opts, dict):
+            return _json_reply(400, {"error": {"message": "'stream_options' must be an object."}})
+        include_usage = bool(stream_opts.get("include_usage", False)) if isinstance(stream_opts, dict) else False
 
         # Build upstream payload strictly from allow-listed keys; drop user and metadata.
         sanitized_body: Dict[str, Any] = {
             k: copy.deepcopy(body[k]) for k in ALLOWED_UPSTREAM_KEYS if k in body
         }
+        sanitized_body["stream"] = False
         for sk in SCALAR_NUMERIC_KEYS:
             if sk in sanitized_body:
                 sval = sanitized_body[sk]
@@ -475,6 +478,112 @@ def create_app(
                 "factors": max_risk[2],
             },
         }
+        if wants_stream:
+            metrics_reg.inc_gateway_request("200")
+            return StreamingResponse(
+                _iter_sse_chunks(
+                    out_resp,
+                    fallback_id=f"chatcmpl-{request_id}",
+                    fallback_model=str(sanitized_body.get("model") or ""),
+                    include_usage=include_usage,
+                ),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
         return _json_reply(200, out_resp)
 
     return app
+
+
+def _iter_sse_chunks(
+    out_resp: Dict[str, Any],
+    *,
+    fallback_id: str,
+    fallback_model: str,
+    include_usage: bool,
+    chunk_size: int = 32,
+) -> Iterator[str]:
+    """Yield OpenAI-compatible SSE chunks from an already-inspected response."""
+    resp_id = str(out_resp.get("id") or fallback_id)
+    created = int(out_resp.get("created") or time.time())
+    model = str(out_resp.get("model") or fallback_model)
+
+    def _sse(choices: List[Dict[str, Any]], usage: Optional[Dict[str, Any]] = None) -> str:
+        payload: Dict[str, Any] = {
+            "id": resp_id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": choices,
+        }
+        if usage is not None:
+            payload["usage"] = usage
+        return f"data: {json.dumps(payload)}\n\n"
+
+    choices = out_resp.get("choices") or []
+    if isinstance(choices, list):
+        for choice in choices:
+            if not isinstance(choice, dict):
+                continue
+            idx = int(choice.get("index", 0))
+            msg = choice.get("message") or {}
+            role = str(msg.get("role") or "assistant")
+            finish_reason = choice.get("finish_reason") or "stop"
+
+            yield _sse([{"index": idx, "delta": {"role": role, "content": ""}, "finish_reason": None}])
+
+            content = msg.get("content")
+            if isinstance(content, str) and content:
+                for i in range(0, len(content), chunk_size):
+                    piece = content[i : i + chunk_size]
+                    yield _sse([{"index": idx, "delta": {"content": piece}, "finish_reason": None}])
+
+            tool_calls = msg.get("tool_calls")
+            if isinstance(tool_calls, list):
+                for tc_idx, tc in enumerate(tool_calls):
+                    if not isinstance(tc, dict):
+                        continue
+                    fn = tc.get("function") or {}
+                    yield _sse(
+                        [
+                            {
+                                "index": idx,
+                                "delta": {
+                                    "tool_calls": [
+                                        {
+                                            "index": tc_idx,
+                                            "id": tc.get("id", f"call_{tc_idx}"),
+                                            "type": tc.get("type", "function"),
+                                            "function": {"name": fn.get("name", ""), "arguments": ""},
+                                        }
+                                    ]
+                                },
+                                "finish_reason": None,
+                            }
+                        ]
+                    )
+                    args_str = str(fn.get("arguments") or "")
+                    for i in range(0, len(args_str), chunk_size):
+                        yield _sse(
+                            [
+                                {
+                                    "index": idx,
+                                    "delta": {
+                                        "tool_calls": [
+                                            {
+                                                "index": tc_idx,
+                                                "function": {"arguments": args_str[i : i + chunk_size]},
+                                            }
+                                        ]
+                                    },
+                                    "finish_reason": None,
+                                }
+                            ]
+                        )
+
+            yield _sse([{"index": idx, "delta": {}, "finish_reason": finish_reason}])
+
+    if include_usage and isinstance(out_resp.get("usage"), dict):
+        yield _sse([], usage=out_resp["usage"])
+
+    yield "data: [DONE]\n\n"
