@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0] - 2026-12-20
+### Added
+- **Audit Export (`zenith audit-export`):**
+  - Added `zenith audit-export <audit_log> --format csv|json|jsonl|cef` with `--since`, `--until`, `--decision`, `--tool`, `--output`, `--no-verify`, and `--force`.
+  - Verifies hash chain and `.head` checkpoint before export by default; neutralizes CSV formula injection (`=`, `+`, `-`, `@`) and escapes CEF fields.
+
 ## [0.6.0] - 2026-12-20
 ### Added
 - **MCP Tool Allow-Lists & `inputSchema` Pinning (`zenith.proxy.mcp_stdio`):**

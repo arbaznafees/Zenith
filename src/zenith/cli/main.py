@@ -696,6 +696,53 @@ def audit_verify(
         raise typer.Exit(1)
 
 
+@app.command("audit-export")
+def audit_export(
+    audit_log: str = typer.Argument(..., help="Path to audit JSONL file"),
+    fmt: str = typer.Option("json", "--format", "-f", help="Export format: csv, json, jsonl, or cef"),
+    since: Optional[str] = typer.Option(None, "--since", help="Include events at or after ISO timestamp"),
+    until: Optional[str] = typer.Option(None, "--until", help="Include events at or before ISO timestamp"),
+    decision: Optional[str] = typer.Option(None, "--decision", help="Filter by decision: ALLOW, BLOCK, REQUIRE_APPROVAL"),
+    tool: Optional[str] = typer.Option(None, "--tool", help="Filter by exact tool name"),
+    output: Optional[str] = typer.Option(None, "--output", "-o", help="Output file path (prints to stdout if omitted)"),
+    no_verify: bool = typer.Option(False, "--no-verify", help="Skip hash-chain verification (marks output unverified)"),
+    force: bool = typer.Option(False, "--force", help="Overwrite output file if it already exists"),
+) -> None:
+    """Export verified audit records to CSV, JSON, JSONL, or CEF."""
+    from zenith.core.export import load_filtered_audit_records, render_audit_export
+
+    if output is not None:
+        out_path = Path(output)
+        if out_path.exists() and not force:
+            console.print(f"[red]Error:[/red] Output file already exists: {out_path}. Use --force to overwrite.")
+            raise typer.Exit(1)
+
+    if no_verify:
+        sys.stderr.write("WARNING: Exporting audit log WITHOUT hash-chain verification (--no-verify).\n")
+
+    try:
+        verified, records = load_filtered_audit_records(
+            audit_log,
+            verify=not no_verify,
+            since=since,
+            until=until,
+            decision=decision,
+            tool=tool,
+        )
+        rendered = render_audit_export(records, fmt=fmt, verified=verified)
+    except Exception as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+
+    if output is not None:
+        out_path = Path(output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding="utf-8")
+        console.print(f"Exported {len(records)} records to {out_path} (format={fmt}, verified={verified}).")
+    else:
+        sys.stdout.write(rendered)
+
+
 @app.command()
 def protect(
     policy: str = typer.Option("privacy.yaml", "--policy", "-p", help="Path to privacy.yaml policy file"),
